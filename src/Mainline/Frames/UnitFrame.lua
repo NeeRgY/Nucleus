@@ -139,6 +139,9 @@ function UF.CreateVisual(b, key)
     end
 
     b.healPredict = overlayBar()
+    -- Your own share, drawn over the total.
+    b.healPredictOwn = overlayBar()
+    b.healPredictOwn:SetFrameLevel(b.healPredict:GetFrameLevel() + 1)
 
     -- Shield: the raw absorb amount is fine, overlayClip cuts off whatever passes the bar's right edge.
     b.absorb = overlayBar()
@@ -507,6 +510,7 @@ local function layoutFill(b, appearance)
     end
 
     forward(b.healPredict)
+    forward(b.healPredictOwn)
     if b.overheal then forward(b.overheal) end
     if appearance.absorb.invertFill then backward(b.absorb, hb) else forward(b.absorb) end
     backward(b.absorbOver, hb)
@@ -591,6 +595,8 @@ function UF.LayoutBars(b)
     applyOutlineStyle(b.hoverEdges, appearance.hoverBorder)
     applyFrameBorder(b, appearance.frameBorder)
     applyShieldStyle(b.healPredict, { style = "flat", color = appearance.healPredict.color,
+        opacity = appearance.healPredict.opacity })
+    applyShieldStyle(b.healPredictOwn, { style = "flat", color = appearance.healPredict.ownColor or { 0.35, 1.00, 0.45 },
         opacity = appearance.healPredict.opacity })
 
     b.power:SetShown(pOn(b, "powerBar", pb.enabled) and b._powerShown and pShow(b, "powerBar"))
@@ -1036,11 +1042,22 @@ local function powerBarRGB(b, o)
     return powerRGB(b)
 end
 
+-- Smooth bars: the game glides a status bar to a new value, also with hidden values.
+local BAR_SMOOTH = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut
+local function setBar(bar, value, appearance)
+    if BAR_SMOOTH and appearance.barAnimation == "smooth" then
+        bar:SetValue(value, BAR_SMOOTH)
+    else
+        bar:SetValue(value)
+    end
+end
+
 local function renderPower(b, ind)
     if b.power:IsShown() then
         -- A unit that does not exist (Spotlight target without a target) reports no power at all.
         b.power:SetMinMaxValues(0, type(b.ppMax) == "number" and b.ppMax or 1)
-        if b.connected and type(b.pp) == "number" then b.power:SetValue(b.pp) else b.power:SetValue(0) end
+        local pa = N.db[b.groupKey].appearance
+        if b.connected and type(b.pp) == "number" then setBar(b.power, b.pp, pa) else setBar(b.power, 0, pa) end
         local pr, pg, pbl = powerBarRGB(b, ind.powerBar)
         b.power:SetStatusBarColor(pr, pg, pbl, N.db[b.groupKey].appearance.barOpacity or 1)
     end
@@ -1053,12 +1070,14 @@ end
 local function renderShields(b, appearance)
     if (b._previewOnly and b._previewOnly ~= "appearance") or not b.connected then
         b.healPredict:Hide()
+        b.healPredictOwn:Hide()
         b.absorb:Hide()
         b.absorbOver:Hide()
         b.healAbsorb:Hide()
         b.overAbsorb:Hide()
     else
         b.healPredict:SetMinMaxValues(0, b.hpMax)
+        b.healPredictOwn:SetMinMaxValues(0, b.hpMax)
         b.absorb:SetMinMaxValues(0, b.hpMax)
         b.absorbOver:SetMinMaxValues(0, b.hpMax)
         b.healAbsorb:SetMinMaxValues(0, b.hpMax)
@@ -1083,8 +1102,35 @@ local function renderShields(b, appearance)
 
         local absorbShown = appearance.absorb.enabled ~= false
 
-        b.healPredict:SetValue(b.incHeal or 0)
+        -- Hide my own heals: the calculator splits the prediction by healer.
+        local inc = b.incHeal or 0
+        if appearance.healPredict.hideOwn and b.healCalc and b.unit and _G.UnitGetDetailedHealPrediction then
+            local ok, others = pcall(function()
+                UnitGetDetailedHealPrediction(b.unit, "player", b.healCalc)
+                local _, _, fromOthers = b.healCalc:GetIncomingHeals()
+                return fromOthers
+            end)
+            if ok and others ~= nil then inc = others end
+        end
+        b.healPredict:SetValue(inc)
         b.healPredict:SetShown(appearance.healPredict.enabled ~= false)
+        -- The calculator's second value is the player's share.
+        local ownValue
+        local hpCfg = appearance.healPredict
+        if hpCfg.ownColorEnabled and not hpCfg.hideOwn then
+            if b._mock then
+                ownValue = (b.incHeal or 0) * 0.5
+            elseif b.healCalc and b.unit and _G.UnitGetDetailedHealPrediction then
+                local ok, own = pcall(function()
+                    UnitGetDetailedHealPrediction(b.unit, "player", b.healCalc)
+                    local _, fromHealer = b.healCalc:GetIncomingHeals()
+                    return fromHealer
+                end)
+                if ok then ownValue = own end
+            end
+        end
+        if ownValue ~= nil then b.healPredictOwn:SetValue(ownValue) end
+        b.healPredictOwn:SetShown(ownValue ~= nil and appearance.healPredict.enabled ~= false)
         b.absorb:SetValue(absorbAmt or 0)
         b.absorb:SetShown(absorbShown)
         b.absorbOver:SetValue(absorbAmt or 0)
@@ -1104,11 +1150,11 @@ local function render(b)
     b.health:SetMinMaxValues(0, b.hpMax)
     -- Dead color: fill the bar fully so the color shows.
     if b.connected and b.dead and appearance.deadColorEnabled and appearance.deadColor then
-        b.health:SetValue(b.hpMax)
+        setBar(b.health, b.hpMax, appearance)
     elseif b.connected and not b.dead then
-        b.health:SetValue(b.hp)
+        setBar(b.health, b.hp, appearance)
     else
-        b.health:SetValue(0)
+        setBar(b.health, 0, appearance)
     end
     local hr, hg, hbl = healthColor(b, appearance)
     if appearance.healthInverted then
@@ -1325,6 +1371,13 @@ local function pickRangeSpell()
     end
 end
 
+local function petOwner(unit)
+    local n = unit:match("^partypet(%d+)$")
+    if n then return "party" .. n end
+    n = unit:match("^raidpet(%d+)$")
+    if n then return "raid" .. n end
+end
+
 local function updateRange(b)
     if not b.unit or not UnitExists(b.unit) then return end
 
@@ -1350,7 +1403,15 @@ local function updateRange(b)
         local outside = u:find("pet") or not (u:find("^party%d") or u:find("^raid%d"))
         if outside and not (checked ~= nil and not N.IsSecret(checked) and checked) then
             inRange = nil
+            -- A group pet is judged by its owner.
+            local owner = petOwner(u)
+            if owner and UnitExists(owner) then inRange = UnitInRange(owner) end
         end
+    end
+    -- UnitInRange skips the own pet: the follow distance (about 28 yards) stands in.
+    if b.unit == "pet" and inRange == nil then
+        local ok, near = pcall(CheckInteractDistance, "pet", 4)
+        if ok and type(near) == "boolean" then inRange = near end
     end
     if inRange ~= nil and N.IsSecret(inRange) and b.SetAlphaFromBoolean then
         b.curAlpha = nil
@@ -1359,7 +1420,8 @@ local function updateRange(b)
     end
     if inRange == false then
         alpha = appearance.outOfRangeAlpha
-    elseif appearance.healthFade.enabled then
+    elseif appearance.healthFade.enabled
+        and not (appearance.healthFade.excludeSelf and UnitIsUnit(b.unit, "player") == true) then
         -- HealthFraction is nil when the value isn't safely known: the fade then just stays off.
         local threshold = appearance.healthFade.threshold or 1
         local frac = N.HealthFraction(b.unit)

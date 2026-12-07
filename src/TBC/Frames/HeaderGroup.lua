@@ -628,7 +628,10 @@ local function configureInner(header)
     header:SetAttribute("initialConfigFunction",
         INITIAL_CONFIG:format(cfg.width, cfg.height))
 
-    header:SetAttribute("showSolo", cfg.showSolo)
+    -- Group pets in a solo game follow the group frames' Show when solo.
+    local solo = cfg.showSolo
+    if key == "groupPets" then solo = solo and N.db.party.showSolo end
+    header:SetAttribute("showSolo", solo and true or false)
     header:SetAttribute("sortDir", "ASC")
     applyFlow(header, cfg)
 
@@ -989,6 +992,9 @@ end
 
 N:On("NUCLEUS_SETTING_CHANGED", function(_, section, path)
     if not N.GROUP_KEYS[section] then return end
+    if path == "party.showSolo" and N.headers.groupPets then
+        N.RunWhenSafe(function() configure(N.headers.groupPets) end, "configure-pets-solo")
+    end
     if path and (path:find("%.indicators%.") or path:find("%.appearance%.") or path:find("%.auras%.") or path:find("%.customIndicators")) then return end
 
     if section == "npc" and N.headers.party then

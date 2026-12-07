@@ -235,6 +235,12 @@ local function BuildInterface(p)
             N:Set("uiScale", v)
             if window then window:SetScale(v) end
         end))
+    winCard:AddRow(N.MakeSlider(winCard, L["Window Opacity"], 0.3, 1, 0.05,
+        function() return N.db.optionsAlpha or 1 end,
+        function(v)
+            N:Set("optionsAlpha", v)
+            if window then window:SetAlpha(v) end
+        end))
     winCard:AddRow(N.MakeSlider(winCard, L["Font Size"], 0.9, 1.5, 0.05,
         function() return N.db.fontScale end,
         function(v)
@@ -940,6 +946,9 @@ local function BuildRange(p, key)
     fade:AddRow(N.MakeSlider(fade, L["Health Fade Threshold"], 1, 100, 1,
         function() return (N.db[key].appearance.healthFade.threshold or 1) * 100 end,
         function(v) N:Set(key .. ".appearance.healthFade.threshold", v / 100) end))
+    fade:AddRow(N.MakeCheckbox(fade, L["Not on my own frame"],
+        function() return N.db[key].appearance.healthFade.excludeSelf == true end,
+        function(v) N:Set(key .. ".appearance.healthFade.excludeSelf", v) end))
     p:AddCard(fade)
 end
 
@@ -980,6 +989,15 @@ local function BuildColor(p, key)
         { value = "up", text = L["Top to bottom"] },
     }, function() return a.healthFill or "right" end,
        function(v) N:Set(key .. ".appearance.healthFill", v) end))
+    if Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut then
+        local anim = N.MakeDropdown(tex, L["Bar animation"], {
+            { value = "none", text = L["None"] },
+            { value = "smooth", text = L["Smooth"] },
+        }, function() return a.barAnimation or "none" end,
+           function(v) N:Set(key .. ".appearance.barAnimation", v) end)
+        N.SetTip(anim, L["Bar animation"], L["BARANIM_TIP"])
+        tex:AddRow(anim)
+    end
     p:AddCard(tex)
 
     local col = N.MakeCard(p, L["Health Bar Color"])
@@ -1068,6 +1086,15 @@ local function BuildColor(p, key)
         function() return a.healPredict.opacity end, function(v) N:Set(ap .. "healPredict.opacity", v) end))
     healPredict:AddRow(N.MakeColorPicker(healPredict, L["Color"],
         function() return a.healPredict.color end, function(v) N:Set(ap .. "healPredict.color", v) end))
+    local hideOwn = N.MakeCheckbox(healPredict, L["Hide my own heals"],
+        function() return a.healPredict.hideOwn == true end, function(v) N:Set(ap .. "healPredict.hideOwn", v) end)
+    N.SetTip(hideOwn, L["Hide my own heals"], L["HIDEOWNHEAL_TIP"])
+    healPredict:AddRow(hideOwn)
+    healPredict:AddRow(N.MakeCheckbox(healPredict, L["Own heals in another color"],
+        function() return a.healPredict.ownColorEnabled == true end,
+        function(v) N:Set(ap .. "healPredict.ownColorEnabled", v) end))
+    healPredict:AddRow(N.MakeColorPicker(healPredict, L["Own heal color"],
+        function() return a.healPredict.ownColor end, function(v) N:Set(ap .. "healPredict.ownColor", v) end))
     p:AddCard(healPredict)
 
     -- Class colors: one pick per class plus a darken slider, shared by Party and Raid.
@@ -1344,11 +1371,33 @@ local function BuildIndicator(p, key, meta)
         function(v) N:Set(pth("enabled"), v) end))
 
     if meta.name == "role" then
-        c:AddRow(N.MakeDropdown(c, L["Icon Style"], {
+        local paintRoles
+        local styleOpts = {
             { value = "square", text = L["Square"] },
             { value = "square2", text = L["Square 2"] },
             { value = "circle", text = L["Circle"] },
-        }, function() return o.shape end, function(v) N:Set(pth("shape"), v) end))
+        }
+        if N.Indicators.RoleTinyAvailable() then
+            styleOpts[#styleOpts + 1] = { value = "tiny", text = L["ROLE_STYLE_tiny"] }
+        end
+        c:AddRow(N.MakeDropdown(c, L["Icon Style"], styleOpts,
+            function() return o.shape end, function(v) N:Set(pth("shape"), v); if paintRoles then paintRoles() end end))
+        local rolesRow = CreateFrame("Frame", nil, c)
+        rolesRow._rowHeight = 30
+        local roleTex, roleNames = {}, { "TANK", "HEALER", "DAMAGER" }
+        for i = 1, 3 do
+            local t = rolesRow:CreateTexture(nil, "ARTWORK")
+            t:SetSize(24, 24)
+            t:SetPoint("LEFT", rolesRow, "LEFT", (i - 1) * 32, 0)
+            roleTex[i] = t
+        end
+        function paintRoles()
+            for i, role in ipairs(roleNames) do
+                if not N.Indicators.ApplyRoleArt(roleTex[i], o.shape, role) then roleTex[i]:SetTexture(nil) end
+            end
+        end
+        paintRoles()
+        c:AddRow(rolesRow)
         c:AddRow(N.MakeCheckbox(c, L["Show for tanks"],
             function() return o.showTank end, function(v) N:Set(pth("showTank"), v) end))
         c:AddRow(N.MakeCheckbox(c, L["Show for healers"],
@@ -2919,7 +2968,6 @@ local function BuildAuraSounds(p)
             e.ids[#e.ids + 1] = id
         end
         for _, id in ipairs(N.CustomIndicators.Suggestions("buff")) do add(id) end
-        for _, id in ipairs(N.CustomIndicators.Suggestions("debuff")) do add(id) end
         local out = {}
         for _, e in ipairs(order) do
             -- Use the highest rank you know, otherwise the highest listed.
@@ -3534,9 +3582,19 @@ local function BuildCustom(p, mode, id)
         p:AddCard(head)
 
         local track = N.MakeCard(p, L["Tracking"])
+        if entry.aura == "debuff" then
+            local note = CreateFrame("Frame", nil, track)
+            local nt = N.FontString(note, 11)
+            nt:SetPoint("TOPLEFT", note, "TOPLEFT", 0, 0)
+            nt:SetWidth(track:GetWidth() - 2 * N.CARD_PAD)
+            nt:SetJustifyH("LEFT")
+            nt:SetTextColor(1, 0.78, 0.25)
+            nt:SetText(L["CI_DEBUFF_GONE"])
+            note._rowHeight = nt:GetStringHeight() + 8
+            track:AddRow(note)
+        end
         track:AddRow(N.MakeDropdown(track, L["Watch for"], {
             { value = "buff", text = L["Buffs"] },
-            { value = "debuff", text = L["Debuffs"] },
         }, function() return entry.aura end, function(v) set("aura", v) end))
         track:AddRow(N.MakeDropdown(track, L["Cast by"], {
             { value = "me", text = L["CAST_ME"] },
@@ -4483,13 +4541,17 @@ local function BuildAbout(p)
     p:AddCard(sup)
 end
 
-local function FillChangelog(c, entries)
+-- Entries from 2.0.0 on can be tables { text = "...", go = { tab, sub, card } }: a click opens that setting.
+local GoToSetting
+
+local function FillChangelog(c, entries, onGo)
     local HEAD_COLOR = { New = "ff7bd88f", Performance = "ffe6b450", Fixes = "ffe06c75" }
     local width = c:GetWidth() - 2 * N.CARD_PAD
     local y = -N.CARD_TOP
     -- One text per entry and no line spacing: the measured height is then exact, long lists do not drift.
     local function add(size, text, gap)
         y = y - (gap or 0)
+        local top = y
         local fs = N.FontString(c, size)
         fs:SetPoint("TOPLEFT", N.CARD_PAD, y)
         fs:SetWidth(width)
@@ -4497,15 +4559,30 @@ local function FillChangelog(c, entries)
         fs:SetSpacing(0)
         fs:SetText(text)
         y = y - fs:GetStringHeight()
+        return fs, top
     end
     for _, entry in ipairs(entries) do
         add(15, string.format("|cff61aef7%s|r  |cff8a8a8a%s|r", entry.version, entry.date), 10)
         for _, note in ipairs(entry.notes) do
-            if note:sub(1, 3) == "## " then
-                local name = note:sub(4)
+            local text, target = note, nil
+            if type(note) == "table" then text, target = note.text, note.go end
+            if text:sub(1, 3) == "## " then
+                local name = text:sub(4)
                 add(14, "|c" .. (HEAD_COLOR[name] or "ffc8cdd6") .. name .. "|r", 10)
+            elseif target then
+                local fs, top = add(12, "   \194\183 " .. text .. "  |cff61aef7>|r", 5)
+                local r, g, b = fs:GetTextColor()
+                local btn = CreateFrame("Button", nil, c)
+                btn:SetPoint("TOPLEFT", c, "TOPLEFT", N.CARD_PAD, top)
+                btn:SetSize(width, math.max(fs:GetStringHeight(), 12))
+                btn:SetScript("OnEnter", function() fs:SetTextColor(uc(M.color.accentBright)) end)
+                btn:SetScript("OnLeave", function() fs:SetTextColor(r, g, b) end)
+                btn:SetScript("OnClick", function()
+                    if onGo then onGo() end
+                    if GoToSetting then GoToSetting(target) end
+                end)
             else
-                add(12, "   \194\183 " .. note, 5)
+                add(12, "   \194\183 " .. text, 5)
             end
         end
     end
@@ -6111,6 +6188,7 @@ local function BuildWindow()
     window:SetSize(WIN_W, WIN_H)
     window:SetPoint("CENTER")
     window:SetScale(N.db.uiScale or 1.0)
+    window:SetAlpha(N.db.optionsAlpha or 1)
     window:SetFrameStrata("HIGH")
     window:EnableMouse(true)
     window:SetMovable(true)
@@ -6119,9 +6197,11 @@ local function BuildWindow()
         UpdateStats()
         statsTicker = C_Timer.NewTicker(2, UpdateStats)
         if activeTab then SelectTab(activeTab) end
+        N.RefreshLock()
     end)
     window:SetScript("OnHide", function()
         if statsTicker then statsTicker:Cancel(); statsTicker = nil end
+        N.RefreshLock()
     end)
     window:Hide()
     tinsert(UISpecialFrames, "NucleusOptionsFrame")
@@ -6287,7 +6367,7 @@ function N.ShowWhatsNew()
     if not whatsNewWin then
         local win, child = BuildPopupShell("NucleusWhatsNew", L["What's new"], 480, 460)
         local c = N.MakeCard(child, L["Changelog"])
-        FillChangelog(c, { entry })
+        FillChangelog(c, { entry }, function() if whatsNewWin then whatsNewWin:Hide() end end)
         child:AddCard(c)
         local o = N.MakeCard(child, L["General"])
         o:AddRow(N.MakeCheckbox(o, L["Show what's new after an update"],
@@ -6324,7 +6404,7 @@ local FAQ_GOTO = {
     BUG      = { tab = "about", card = "Links" },
 }
 
-local function GoToSetting(t)
+function GoToSetting(t)
     if not window then BuildWindow() end
     window:Show()
     local tab = FindTab(t.tab)
@@ -6637,6 +6717,8 @@ function N.ShowDebugConsole()
     if not debugConsole then debugConsole = BuildDebugConsole() end
     debugConsole:SetShown(not debugConsole:IsShown())
 end
+
+function N.OptionsOpen() return window ~= nil and window:IsShown() end
 
 function N.ToggleOptions()
     if not window then BuildWindow() end

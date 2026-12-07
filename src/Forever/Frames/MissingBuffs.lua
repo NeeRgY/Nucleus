@@ -175,6 +175,28 @@ local function allowedFor(b, o)
     return (showFor == "self" and mine) or (showFor == "others" and not mine)
 end
 
+-- Aura data can be sealed once someone is in combat, and an empty read would show every buff as missing.
+local fightStamp, fightValue = 0, false
+local function groupFighting()
+    local now = GetTime()
+    if now - fightStamp < 0.5 then return fightValue end
+    fightStamp = now
+    local v = UnitAffectingCombat("player") and true or false
+    if not v then
+        local prefix, n = "party", 4
+        if IsInRaid() then prefix, n = "raid", 40 end
+        for i = 1, n do
+            local u = prefix .. i
+            if UnitExists(u) then
+                local f = UnitAffectingCombat(u)
+                if not IsSecret(f) and f then v = true break end
+            end
+        end
+    end
+    fightValue = v
+    return v
+end
+
 local function refresh(b)
     if b._mbPending then return end
     b._mbPending = true
@@ -189,6 +211,7 @@ local function refresh(b)
             local visible = UnitIsVisible(u)
             if not IsSecret(connected) and connected and not IsSecret(dead) and not dead
                 and not IsSecret(visible) and visible then
+                if groupFighting() then return end
                 missing, soon = scan(u, o)
             end
         end

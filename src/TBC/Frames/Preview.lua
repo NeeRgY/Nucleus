@@ -23,6 +23,7 @@ local ROTATING = {
         { ghost = true },
         { dead = true },
         { drinking = true },
+        { eating = true },
         { summonStatus = "pending" },
         { summonStatus = "accepted" },
         { summonStatus = "declined" },

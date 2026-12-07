@@ -1,5 +1,26 @@
 # Nucleus Changelog
 
+## 2.0.0 (2026-12-07)
+
+### New
+
+- New option Hide my own heals under Heal Prediction (Retail and Forever): the bar then shows only the heals that other players are casting on a unit.
+- New option Own heals in another color under Heal Prediction (Retail and Forever): your own part of the prediction gets its own color.
+- New option Not on my own frame under Fade at Full Health: your own frame can be left out of the fade.
+- Role Icon: the Icon Style now shows the three icons of the chosen style, and there is a new style Tiny with the game's own art.
+- New state Eating for the Status indicator: shown when someone only eats. If they eat and drink, Drinking is shown. Missing food and drink ranks were added, so they are recognized too.
+- New option Bar animation under Appearance > Texture (Retail and Forever): Smooth lets the health and power bars glide to a new value. The default is None.
+- Changelog entries from 2.0.0 on are clickable and jump to the setting they belong to.
+- New slider Window Opacity under General > Options Window: the options window can be made see-through.
+
+### Fixes
+
+- The move handle follows the group in use (party or raid) while the options are closed, so it no longer shows Raid Frames in a party.
+- Group pet frames follow Show when solo of the group frames, so they no longer stay on screen when the group disbands.
+- Pet frames now fade when out of range: group pets follow the range of their owner, your own pet fades beyond about 28 yards.
+- Missing Buffs no longer shows false missing buffs on the whole group when a mob is pulled: while anyone in the group is in combat, the last known state is kept (Retail and Forever).
+- Custom indicators can no longer watch debuffs (Retail and Forever): the game hides which debuff is on a group member in combat. Existing debuff indicators are switched off. For your own debuffs, use a Debuffs row with Cast by me.
+
 ## 1.1.9 (2026-11-26)
 
 ### New

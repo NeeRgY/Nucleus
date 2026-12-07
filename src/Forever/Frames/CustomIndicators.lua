@@ -96,6 +96,20 @@ local function castBy(e) return e.castBy or (e.mine and "me" or "all") end
 
 local SAMPLE_ICONS = { 135953, 136041, 135987 }
 
+-- Names of the listed spells, for auras whose spell ID is hidden but whose name is not.
+local nameCache = {}
+local function namesOf(str, set)
+    local names = nameCache[str]
+    if names then return names end
+    names = {}
+    for id in pairs(set) do
+        local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+        if name then names[name] = true end
+    end
+    nameCache[str] = names
+    return names
+end
+
 local function collect(b, e, out)
     local want = (e.type == "icons") and (e.max or 3) or 1
     if b._mock then
@@ -115,9 +129,12 @@ local function collect(b, e, out)
         mineSet = {}
         for _, d in ipairs(N.AuraCache.Each(b.unit, base .. "|PLAYER")) do mineSet[d] = true end
     end
+    local names = namesOf(e.spells, set)
     for _, d in ipairs(N.AuraCache.Each(b.unit, base)) do
-        local id = d.spellId
-        if id ~= nil and not IsSecret(id) and set[id] and (not mineSet or ((by == "me") == (mineSet[d] == true))) then
+        local id, name = d.spellId, d.name
+        local listed = (id ~= nil and not IsSecret(id) and set[id])
+            or (name ~= nil and not IsSecret(name) and names[name])
+        if listed and (not mineSet or ((by == "me") == (mineSet[d] == true))) then
             out[#out + 1] = d
             if #out >= want then break end
         end
@@ -499,12 +516,15 @@ local function engineSpec(b, e)
     return spec
 end
 
+-- Debuffs on group members cannot be tracked by ID in combat, so debuff entries are skipped.
+local function supported(e) return e.aura ~= "debuff" end
+
 local function engineSync(b, obj)
     local E = N.AuraEngine
     obj.ids = obj.ids or {}
     local seen = {}
     for _, e in ipairs(N.db[b.groupKey].customIndicators or {}) do
-        if builders[e.type] then
+        if builders[e.type] and supported(e) then
             seen[e.id] = true
             obj.ids[e.id] = true
             E.Apply(b, "ci:" .. e.id, engineSpec(b, e))
@@ -535,7 +555,7 @@ Indicators.Register("custom", {
         local list = N.db[b.groupKey].customIndicators
         local seen = {}
         for _, e in ipairs(list or {}) do
-            if builders[e.type] then
+            if builders[e.type] and supported(e) then
                 seen[e.id] = true
                 local w = widgetFor(b, obj, e)
                 local auras = {}

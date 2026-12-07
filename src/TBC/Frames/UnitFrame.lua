@@ -740,11 +740,22 @@ local function powerBarRGB(b, o)
     return powerRGB(b)
 end
 
+-- Smooth bars: the game glides a status bar to a new value, also with hidden values.
+local BAR_SMOOTH = Enum and Enum.StatusBarInterpolation and Enum.StatusBarInterpolation.ExponentialEaseOut
+local function setBar(bar, value, appearance)
+    if BAR_SMOOTH and appearance.barAnimation == "smooth" then
+        bar:SetValue(value, BAR_SMOOTH)
+    else
+        bar:SetValue(value)
+    end
+end
+
 local function renderPower(b, ind)
     if b.power:IsShown() then
         -- A unit that does not exist (Spotlight target without a target) reports no power at all.
         b.power:SetMinMaxValues(0, type(b.ppMax) == "number" and b.ppMax or 1)
-        if b.connected and type(b.pp) == "number" then b.power:SetValue(b.pp) else b.power:SetValue(0) end
+        local pa = N.db[b.groupKey].appearance
+        if b.connected and type(b.pp) == "number" then setBar(b.power, b.pp, pa) else setBar(b.power, 0, pa) end
         local pr, pg, pbl = powerBarRGB(b, ind.powerBar)
         b.power:SetStatusBarColor(pr, pg, pbl, N.db[b.groupKey].appearance.barOpacity or 1)
     end
@@ -761,11 +772,11 @@ local function render(b)
     b.health:SetMinMaxValues(0, b.hpMax)
     -- Dead color: fill the bar fully so the color shows.
     if b.connected and b.dead and appearance.deadColorEnabled and appearance.deadColor then
-        b.health:SetValue(b.hpMax)
+        setBar(b.health, b.hpMax, appearance)
     elseif b.connected and not b.dead then
-        b.health:SetValue(b.hp)
+        setBar(b.health, b.hp, appearance)
     else
-        b.health:SetValue(0)
+        setBar(b.health, 0, appearance)
     end
     local hr, hg, hbl = healthColor(b, appearance)
     if appearance.healthInverted then
@@ -928,6 +939,13 @@ local function onEvent(b, event)
     end
 end
 
+local function petOwner(unit)
+    local n = unit:match("^partypet(%d+)$")
+    if n then return "party" .. n end
+    n = unit:match("^raidpet(%d+)$")
+    if n then return "raid" .. n end
+end
+
 local function updateRange(b)
     if not b.unit or not UnitExists(b.unit) then return end
 
@@ -948,7 +966,15 @@ local function updateRange(b)
         local outside = u:find("pet") or not (u:find("^party%d") or u:find("^raid%d"))
         if outside and not (checked ~= nil and not N.IsSecret(checked) and checked) then
             inRange = nil
+            -- A group pet is judged by its owner.
+            local owner = petOwner(u)
+            if owner and UnitExists(owner) then inRange = UnitInRange(owner) end
         end
+    end
+    -- UnitInRange skips the own pet: the follow distance (about 28 yards) stands in.
+    if b.unit == "pet" and inRange == nil then
+        local ok, near = pcall(CheckInteractDistance, "pet", 4)
+        if ok and type(near) == "boolean" then inRange = near end
     end
     if inRange ~= nil and N.IsSecret(inRange) and b.SetAlphaFromBoolean then
         b.curAlpha = nil
@@ -957,7 +983,8 @@ local function updateRange(b)
     end
     if inRange == false then
         alpha = appearance.outOfRangeAlpha
-    elseif appearance.healthFade.enabled then
+    elseif appearance.healthFade.enabled
+        and not (appearance.healthFade.excludeSelf and UnitIsUnit(b.unit, "player") == true) then
         -- HealthFraction is nil when the value isn't safely known: the fade then just stays off.
         local frac = N.HealthFraction(b.unit)
         if frac and frac >= (appearance.healthFade.threshold or 1) then

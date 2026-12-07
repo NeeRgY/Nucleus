@@ -3,6 +3,23 @@ local N = ns.N
 
 N.Changelog = {
     {
+        version = "2.0.0",
+        date = "2026-12-07",
+        notes = {
+            "## New",
+            { text = "New option Not on my own frame under Fade at Full Health: your own frame can be left out of the fade.", go = { tab = "appearance", card = "Fade at Full Health" } },
+            { text = "Role Icon: the Icon Style now shows the three icons of the chosen style, and there is a new style Tiny with the game's own art.", go = { tab = "indicators", sub = "role" } },
+            { text = "New state Eating for the Status indicator: shown when someone only eats. If they eat and drink, Drinking is shown. Missing food and drink ranks were added, so they are recognized too.", go = { tab = "indicators", sub = "status" } },
+            { text = "Changelog entries from 2.0.0 on are clickable and jump to the setting they belong to.", go = { tab = "about", sub = "changelog" } },
+            { text = "New slider Window Opacity under General > Options Window: the options window can be made see-through.", go = { tab = "general", card = "Options Window" } },
+            "## Fixes",
+            { text = "The move handle follows the group in use (party or raid) while the options are closed, so it no longer shows Raid Frames in a party.", go = { tab = "position", card = "Move handles" } },
+            { text = "Group pet frames follow Show when solo of the group frames, so they no longer stay on screen when the group disbands.", go = { tab = "general", card = "Pet frames" } },
+            { text = "Pet frames now fade when out of range: group pets follow the range of their owner, your own pet fades beyond about 28 yards.", go = { tab = "appearance", card = "Range" } },
+            { text = "Missing Buffs no longer shows false missing buffs on the whole group when a mob is pulled: while anyone in the group is in combat, the last known state is kept (Retail and Forever).", go = { tab = "indicators", sub = "missingBuffs" } },
+        },
+    },
+    {
         version = "1.1.9",
         date = "2026-11-26",
         notes = {

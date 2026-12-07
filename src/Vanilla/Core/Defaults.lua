@@ -75,7 +75,8 @@ local function groupDefaults(overrides)
             timeColor    = { enabled = true, seconds = 3, color = { 1.00, 0.15, 0.15 }, decimals = 0 },
             frameBorder  = { enabled = true, color = { 0.00, 0.00, 0.00 }, thickness = 1 },
             -- Dims the frame (outOfRangeAlpha) once health reaches the threshold.
-            healthFade = { enabled = false, threshold = 1.0 },
+            healthFade = { enabled = false, threshold = 1.0, excludeSelf = false },
+            barAnimation = "none", -- "none" | "smooth"
         },
         indicators = {
             custom     = { enabled = true },
@@ -101,6 +102,7 @@ local function groupDefaults(overrides)
                                offline        = { 1.00, 0.40, 0.40 },
                                dead           = { 1.00, 0.40, 0.40 },
                                drinking       = { 0.12, 0.75, 1.00 },
+                               eating         = { 0.95, 0.70, 0.35 },
                                ghost          = { 0.75, 0.80, 1.00 },
                                feignDeath     = { 1.00, 0.85, 0.30 },
                                summonPending  = { 1.00, 0.85, 0.30 },
@@ -108,7 +110,7 @@ local function groupDefaults(overrides)
                                summonDeclined = { 1.00, 0.40, 0.40 },
                            },
                            show = {
-                               offline = true, afk = true, feignDeath = true, ghost = true, dead = true, drinking = true,
+                               offline = true, afk = true, feignDeath = true, ghost = true, dead = true, drinking = true, eating = true,
                                summonPending = true, summonAccepted = true, summonDeclined = true,
                            } },
             -- Role icon: shape "square" | "circle", showTank / showHealer / showDamager.
@@ -343,6 +345,7 @@ N.Defaults = {
     fontUI = "nucleus",    -- General > Fonts: options window font
     fontFrame = "nucleus", -- General > Fonts: font of every text on the frames
     uiScale = 1.0,
+    optionsAlpha = 1.0, -- opacity of the options window
     accentColor = { 0.20, 0.55, 0.95 },
 
     core = {

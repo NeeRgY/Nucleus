@@ -49,6 +49,10 @@ end
 function N.MoverWanted(key)
     if N.IsHosted and N.IsHosted(key) then return false end
     local mode = N.db and N.db.editMode or "party"
+    -- With the options closed the handle follows the group in use; open (or in test mode) it follows the Editing bar.
+    if (mode == "party" or mode == "raid") and not (N.OptionsOpen and N.OptionsOpen()) and not (N.TestMode and N.TestMode.IsActive and N.TestMode.IsActive()) then
+        mode = IsInRaid() and "raid" or "party"
+    end
     if N.PET_KEYS[key] then return N.PET_KEYS[mode] == true end
     return key == mode
 end
@@ -171,4 +175,9 @@ N:On("NUCLEUS_SETTING_CHANGED", function(_, _, path)
 end)
 
 N:On("NUCLEUS_EDIT_MODE", function() N.RefreshLock() end)
+
+local groupWatch = CreateFrame("Frame")
+groupWatch:RegisterEvent("GROUP_ROSTER_UPDATE")
+groupWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
+groupWatch:SetScript("OnEvent", function() N.RefreshLock() end)
 N:On("NUCLEUS_TEST_MODE", function() N.RefreshLock() end)

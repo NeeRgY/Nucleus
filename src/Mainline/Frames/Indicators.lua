@@ -260,6 +260,34 @@ local function playingSolo()
     return true
 end
 
+-- The game's tiny role icons (an atlas); offered only when the client has all three.
+local ROLE_ATLAS_TINY = { TANK = "roleicon-tiny-tank", HEALER = "roleicon-tiny-healer", DAMAGER = "roleicon-tiny-dps" }
+function Indicators.RoleTinyAvailable()
+    if not (C_Texture and C_Texture.GetAtlasInfo) then return false end
+    for _, name in pairs(ROLE_ATLAS_TINY) do
+        if C_Texture.GetAtlasInfo(name) == nil then return false end
+    end
+    return true
+end
+
+function Indicators.ApplyRoleArt(tex, shape, role)
+    if shape == "tiny" and Indicators.RoleTinyAvailable() then
+        local name = ROLE_ATLAS_TINY[role]
+        if not name then return false end
+        -- Texture coordinates from an earlier style would apply inside the atlas: reset them.
+        tex:SetAtlas(name, false, nil, true)
+        tex:SetTexCoord(0, 1, 0, 1)
+        return true
+    end
+    local round = (shape == "circle")
+    local set = round and ROLE_TC_CIRCLE or (shape == "square2" and ROLE_TC_SQUARE2 or ROLE_TC_SQUARE)
+    local tc = set[role]
+    if not tc then return false end
+    tex:SetTexture(round and "Interface\\LFGFrame\\UI-LFG-ICON-ROLES" or M.tex.roles)
+    tex:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
+    return true
+end
+
 Indicators.Register("role", {
     anchor = "TOPLEFT",
     events = {
@@ -292,12 +320,7 @@ Indicators.Register("role", {
         end
         if o.hideInCombat and not b._mock and N.InCombat() then icon:Hide(); return end
 
-        local round = (o.shape == "circle")
-        local set = round and ROLE_TC_CIRCLE or (o.shape == "square2" and ROLE_TC_SQUARE2 or ROLE_TC_SQUARE)
-        local tc = set[role]
-        if not tc then icon:Hide(); return end
-        icon:SetTexture(round and "Interface\\LFGFrame\\UI-LFG-ICON-ROLES" or M.tex.roles)
-        icon:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
+        if not Indicators.ApplyRoleArt(icon, o.shape, role) then icon:Hide(); return end
         icon:Show()
     end,
 })
@@ -602,6 +625,7 @@ Indicators.Register("privateMarker", {
         end
     end,
 })
+
 
 
 
@@ -1096,43 +1120,55 @@ Indicators.statusStates = {
     { key = "ghost",          label = "Ghost" },
     { key = "dead",           label = "Dead" },
     { key = "drinking",       label = "Drinking" },
+    { key = "eating",         label = "Eating" },
     { key = "summonPending",  label = "Summon Pending" },
     { key = "summonAccepted", label = "Summon Accepted" },
     { key = "summonDeclined", label = "Summon Declined" },
 }
 
--- Drink / food spell IDs, matched by ID and by name (other players' auras read differently).
-local DRINK_IDS = { 170906, 167152, 430, 43182, 172786, 308433, 369162, 456574, 461063 }
-local drinkNames
-local function drinkSet()
-    if drinkNames then return drinkNames end
-    drinkNames = { ids = {}, names = {} }
-    for _, id in ipairs(DRINK_IDS) do
-        drinkNames.ids[id] = true
+-- Drink and food spell IDs, matched by ID and by name (other players' auras read differently).
+local DRINK_IDS = { 170906, 167152, 430, 43182, 172786, 308433, 369162, 456574, 461063,
+    431, 432, 1133, 1135, 1137 } -- Drink, ranks 2 to 6
+local FOOD_IDS = { 433, 434, 435, 1127, 1129, 1131 } -- Food, ranks 1 to 6
+local function idSet(list)
+    local set = { ids = {}, names = {} }
+    for _, id in ipairs(list) do
+        set.ids[id] = true
         local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
-        if name then drinkNames.names[name] = true end
+        if name then set.names[name] = true end
     end
-    return drinkNames
+    return set
+end
+local consumeSets
+local function consumeOf()
+    if not consumeSets then consumeSets = { drink = idSet(DRINK_IDS), food = idSet(FOOD_IDS) } end
+    return consumeSets
 end
 
--- Out of combat only: in combat the game seals other units' auras (and nobody drinks then).
-local function isDrinking(b)
-    if InCombatLockdown() or not (N.AuraCache and N.AuraCache.Each) then return false end
+-- "drinking" when a drink is on the unit (also with food), "eating" when there is only food.
+-- Out of combat only: the game seals other units' auras in combat.
+local function consumeState(b)
+    if InCombatLockdown() or not (N.AuraCache and N.AuraCache.Each) then return nil end
     -- The status updates on every health change: look at the auras once a second at most.
     local now = GetTime()
-    if b._drinkAt and now - b._drinkAt < 1 then return b._drinking end
+    if b._drinkAt and now - b._drinkAt < 1 then return b._consume end
     b._drinkAt = now
-    b._drinking = false
-    local set = drinkSet()
+    b._consume = nil
+    local sets = consumeOf()
+    local drinking, eating = false, false
     for _, d in ipairs(N.AuraCache.Each(b.unit, "HELPFUL")) do
         local id, name = d.spellId, d.name
-        if (id ~= nil and not IsSecret(id) and set.ids[id])
-            or (name ~= nil and not IsSecret(name) and set.names[name]) then
-            b._drinking = true
+        local idOk = id ~= nil and not IsSecret(id)
+        local nameOk = name ~= nil and not IsSecret(name)
+        if (idOk and sets.drink.ids[id]) or (nameOk and sets.drink.names[name]) then
+            drinking = true
             break
+        elseif (idOk and sets.food.ids[id]) or (nameOk and sets.food.names[name]) then
+            eating = true
         end
     end
-    return b._drinking
+    b._consume = drinking and "drinking" or (eating and "eating") or nil
+    return b._consume
 end
 
 local function statusState(b)
@@ -1144,6 +1180,7 @@ local function statusState(b)
         if m.ghost then return "ghost" end
         if m.dead then return "dead" end
         if m.drinking then return "drinking" end
+        if m.eating then return "eating" end
         if m.summonStatus == "pending" then return "summonPending" end
         if m.summonStatus == "accepted" then return "summonAccepted" end
         if m.summonStatus == "declined" then return "summonDeclined" end
@@ -1161,7 +1198,8 @@ local function statusState(b)
     if not IsSecret(ghost) and ghost then return "ghost" end
     local dead = UnitIsDeadOrGhost(u)
     if not IsSecret(dead) and dead then return "dead" end
-    if isDrinking(b) then return "drinking" end
+    local consume = consumeState(b)
+    if consume then return consume end
     local cs = _G.C_IncomingSummon
     if cs and cs.IncomingSummonStatus and Enum and Enum.SummonStatus then
         local ok, status = pcall(cs.IncomingSummonStatus, u)

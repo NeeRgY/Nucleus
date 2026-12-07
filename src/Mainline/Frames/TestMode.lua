@@ -137,6 +137,7 @@ local function mockFor(i, key)
         feignDeath = (i % 9 == 0),
         ghost = (i % 13 == 0),
         drinking = (i % 8 == 5),
+        eating = (i % 8 == 6),
         summonStatus = (i % 6 == 3) and "pending" or (i % 6 == 4) and "accepted" or (i % 6 == 5) and "declined" or nil,
     }
 end
