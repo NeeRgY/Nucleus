@@ -765,9 +765,7 @@ local function renderPower(b, ind)
     end
 end
 
-local function render(b)
-    local appearance = N.db[b.groupKey].appearance
-
+local function paintHealth(b, appearance)
     b.hpMax = b.hpMax or 1; b.hp = b.hp or 0
     b.health:SetMinMaxValues(0, b.hpMax)
     -- Dead color: fill the bar fully so the color shows.
@@ -786,6 +784,12 @@ local function render(b)
     else
         b.health:SetStatusBarColor(hr, hg, hbl, appearance.barOpacity or 1)
     end
+end
+
+local function render(b)
+    local appearance = N.db[b.groupKey].appearance
+
+    paintHealth(b, appearance)
 
     local ind = N.db[b.groupKey].indicators
 
@@ -904,7 +908,38 @@ local function refreshFlags(b)
     if desecret(UnitIsDeadOrGhost(b.unit), false) ~= b.dead then fullUpdate(b) end
 end
 
+local function refreshHealth(b)
+    local u = b.unit
+    local connected = desecret(UnitIsConnected(u), true)
+    local dead = desecret(UnitIsDeadOrGhost(u), false)
+    if connected ~= b.connected or dead ~= b.dead then
+        fullUpdate(b)
+        return
+    end
+    b.hp, b.hpMax = UnitHealth(u) or 0, UnitHealthMax(u) or 1
+    local appearance = N.db[b.groupKey].appearance
+    paintHealth(b, appearance)
+    if b.hpText:IsShown() then setHealthText(b, b.hpText, N.db[b.groupKey].indicators.healthText) end
+    if N.Indicators then
+        N.Indicators.UpdateOne(b, "healthThresholds")
+        N.Indicators.UpdateOne(b, "shieldBar")
+    end
+end
+
+-- Max and current health can arrive apart, so read again next frame.
+local function refreshMaxHealth(b)
+    refreshHealth(b)
+    if b._resettle then return end
+    b._resettle = true
+    C_Timer.After(0, function()
+        b._resettle = nil
+        if b.unit and UnitExists(b.unit) then xpcall(refreshHealth, geterrorhandler(), b) end
+    end)
+end
+
 local FAST_EVENTS = {
+    UNIT_HEALTH = { "health", refreshHealth },
+    UNIT_MAXHEALTH = { "maxhealth", refreshMaxHealth },
     UNIT_FLAGS = { "flags", refreshFlags },
     UNIT_POWER_UPDATE = { "power", refreshPower },
 }
@@ -915,10 +950,11 @@ local function flushDirty()
     for b, d in pairs(dirty) do
         dirty[b] = nil
         if b.unit and UnitExists(b.unit) then
+            -- One failing frame must not stop the others.
             if d.full then
-                fullUpdate(b)
+                xpcall(fullUpdate, geterrorhandler(), b)
             else
-                for _, fn in pairs(d) do fn(b) end
+                for _, fn in pairs(d) do xpcall(fn, geterrorhandler(), b) end
             end
         end
     end

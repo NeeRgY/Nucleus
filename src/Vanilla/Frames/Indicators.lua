@@ -112,8 +112,8 @@ local function dispatch(event, unit)
                 for i = 1, #defs do runUpdate(b, defs[i]) end
             end
         end
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        -- Combat is over: repaint the frames within a time budget instead of all in one frame.
+    elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
+        -- Spread over several frames to avoid a spike.
         local all, snap = UF.AllButtons(), {}
         for n = 1, #all do snap[n] = all[n] end
         N.RunSliced(snap, function(b)
@@ -760,14 +760,14 @@ Indicators.Register("statusIcon", {
     events = {
         "UNIT_PHASE", "UNIT_FLAGS", "PARTY_MEMBER_ENABLE", "PARTY_MEMBER_DISABLE",
         "INCOMING_SUMMON_CHANGED", "INCOMING_RESURRECT_CHANGED", "GROUP_ROSTER_UPDATE",
-        "UNIT_AURA", "UNIT_HEALTH",
+        "UNIT_AURA",
     },
     create = function(b)
         local t = (b.topOverlay or b.overlay or b):CreateTexture(nil, "OVERLAY", nil, 7)
         t:Hide()
         return t
     end,
-    update = function(b, icon)
+    update = function(b, icon, event)
         local o = N.db[b.groupKey].indicators.statusIcon
 
         if b._mock then
@@ -796,6 +796,10 @@ Indicators.Register("statusIcon", {
 
         local u = b.unit
         if not u then icon:Hide(); return end
+        if event == "UNIT_AURA" then
+            local gone = UnitIsDeadOrGhost(u)
+            if not IsSecret(gone) and not gone and not inBattleground() then return end
+        end
 
         if isShown(o, "otherParty") then
             local otherParty = _G.UnitInOtherParty and UnitInOtherParty(u)
@@ -1072,7 +1076,7 @@ end
 
 Indicators.Register("status", {
     events = {
-        "UNIT_CONNECTION", "UNIT_HEALTH", "UNIT_FLAGS", "PLAYER_FLAGS_CHANGED",
+        "UNIT_CONNECTION", "UNIT_FLAGS", "PLAYER_FLAGS_CHANGED",
         "INCOMING_SUMMON_CHANGED", "GROUP_ROSTER_UPDATE",
     },
     create = function(b)

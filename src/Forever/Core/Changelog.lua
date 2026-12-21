@@ -3,6 +3,26 @@ local N = ns.N
 
 N.Changelog = {
     {
+        version = "2.0.1",
+        date = "2026-12-21",
+        notes = {
+            "## Performance",
+            "Better performance in large raids: health changes only repaint what follows health, and less work is done on aura events in combat.",
+            "Smaller lag spike at the start of combat: the frames are now repainted in small portions, as they already were at the end of combat.",
+            "## New",
+            { text = "New option Duration filter for the buff, debuff and crowd control rows (Retail and Forever, off by default): show only auras with a duration, or only those up to 5, 10 or 30 minutes, for example to hide a rest bonus.", go = { tab = "indicators", sub = "debuffs" } },
+            "## Fixes",
+            "Health bars update more reliably: one frame with an error no longer stops the other frames from updating, and the health is read once more after a change of the maximum health.",
+            { text = "The Frame height can now be set up to 300 (was 120), useful for frames with a vertical fill.", go = { tab = "appearance", sub = "layout", card = "Size" } },
+            { text = "The Summon icon of the Status indicator shows a pending summon for two minutes at most, so a state the game keeps by mistake no longer stays on a player for the whole raid (Retail and Forever).", go = { tab = "indicators", sub = "status" } },
+            { text = "The Drinking and Eating status of your own frame is read directly from your own buffs, so it also shows when a party member is already in combat (Retail and Forever).", go = { tab = "indicators", sub = "status" } },
+            { text = "Oath of Light is now always offered in the spell list of the Click-Casting (Forever).", go = { tab = "clickcasting" } },
+            { text = "The move handle of the Spotlight now shows next to the handle of the group while the Spotlight is on, so it can be found without switching the Editing bar.", go = { tab = "position", card = "Move handles" } },
+            { text = "Click-Casting with keys or the mouse wheel no longer stops working while you hover a frame and another frame disappears, such as a pet or a player who leaves.", go = { tab = "clickcasting" } },
+            "The tabs and the buttons at the bottom of the options window adapt their width to the text of the language, so long labels no longer overlap.",
+        },
+    },
+    {
         version = "2.0.0",
         date = "2026-12-07",
         notes = {

@@ -798,6 +798,7 @@ local function signature(spec)
     for _, g in ipairs(spec.groups) do
         parts[#parts + 1] = g.key .. ":" .. g.filter .. ":" .. tostring(g.border and (g.border[1] .. "," .. g.border[2] .. "," .. g.border[3])) .. ":" .. tostring(g.thickness)
         if g.rgb then parts[#parts + 1] = ("%.3f,%.3f,%.3f"):format(g.rgb[1], g.rgb[2], g.rgb[3]) end
+        if g.candidate and g.candidate.maxDuration then parts[#parts + 1] = "md" .. g.candidate.maxDuration end
     end
     if spec.shape == "dispel" then
         local d = spec.dispel

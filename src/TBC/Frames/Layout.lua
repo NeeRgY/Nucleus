@@ -48,6 +48,10 @@ end
 
 function N.MoverWanted(key)
     if N.IsHosted and N.IsHosted(key) then return false end
+    if key == "spotlight" and N.db and N.db.spotlight and N.db.spotlight.enabled
+        and not (N.OptionsOpen and N.OptionsOpen()) and not (N.TestMode and N.TestMode.IsActive and N.TestMode.IsActive()) then
+        return true
+    end
     local mode = N.db and N.db.editMode or "party"
     -- With the options closed the handle follows the group in use; open (or in test mode) it follows the Editing bar.
     if (mode == "party" or mode == "raid") and not (N.OptionsOpen and N.OptionsOpen()) and not (N.TestMode and N.TestMode.IsActive and N.TestMode.IsActive()) then
@@ -166,6 +170,7 @@ end
 
 N:On("NUCLEUS_SETTING_CHANGED", function(_, _, path)
     if path == "locked" or path == "moverMode" or path == "moverSize" or path == "moverStyle" or path == "moverHover"
+        or path == "spotlight.enabled"
         or path == "moverBarWidth" or path == "moverX" or path == "moverY" then
         N.RefreshLock()
     elseif path:find("%.reverse$") or path:find("%.orientation$") then

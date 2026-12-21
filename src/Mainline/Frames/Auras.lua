@@ -139,6 +139,11 @@ acFrame:SetScript("OnEvent", function(_, event, unit, info)
     end
     local e = cache[unit]
     if not e then return end
+    -- Not read in combat with the aura engine, rescanned afterwards.
+    if InCombatLockdown() and N.AuraEngine and N.AuraEngine.Supported() then
+        e.stale = true
+        return
+    end
     -- Secret payload in combat: rescan when allowed; a refused scan keeps the cache.
     local sealed = info ~= nil and (IsSecret(info) or IsSecret(info.isFullUpdate)
         or IsSecret(info.addedAuras) or IsSecret(info.updatedAuraInstanceIDs)
@@ -323,6 +328,19 @@ local HIDDEN_DEBUFFS = {
 }
 local function hiddenFor(cfg) return cfg.showSated and HIDDEN_ALWAYS or HIDDEN_DEBUFFS end
 
+-- Longest allowed duration in seconds, nil = off. Permanent auras fail every cap.
+local function durationCap(cfg)
+    local cap = cfg.maxDuration or 0
+    if cap == 0 then return nil end
+    return cap < 0 and math.huge or cap
+end
+
+local function durationPasses(d, cfg)
+    local cap, dur = durationCap(cfg), d.duration
+    if not cap or dur == nil or IsSecret(dur) then return true end
+    return dur > 0 and dur <= cap
+end
+
 -- Who may have cast a debuff on the Debuffs row: "all", "npc", "me" or "others".
 local function debuffCastBy(cfg)
     if cfg.castBy then return cfg.castBy end
@@ -331,6 +349,7 @@ end
 A.DebuffCastBy = debuffCastBy
 
 local function debuffPasses(unit, d, cfg)
+    if not durationPasses(d, cfg) then return false end
     local sid = d.spellId
     if sid ~= nil and not IsSecret(sid) and hiddenFor(cfg)[sid] then return false end
     local by = debuffCastBy(cfg)
@@ -363,6 +382,7 @@ end
 
 local function accept(unit, d, row, cfg, excl)
     if row.kind == "debuff" then return debuffPasses(unit, d, cfg) end
+    if (row.kind == "buff" or row.kind == "crowd") and not durationPasses(d, cfg) then return false end
     if excl and row.kind == "buff" then
         local sid = d.spellId
         if sid ~= nil and not IsSecret(sid) and excl[sid] then return false end
@@ -1029,6 +1049,8 @@ local function debuffGroupsRaw(cfg, exclude)
         local c = copy(extra)
         if debuffCastBy(cfg) == "npc" then c.isFromPlayerOrPlayerPet = false end
         if exclude then c.excludeSpellIDs = exclude end
+        -- Works where the game ignores spell lists.
+        c.maxDuration = durationCap(cfg)
         return next(c) and c or nil
     end
     if cfg.showAll ~= false then
@@ -1118,6 +1140,7 @@ local function rowSpec(b, row, cfg)
             cand.includeSpellIDs = set
         end
         if excl then cand.excludeSpellIDs = excl end
+        cand.maxDuration = durationCap(cfg)
         if cfg.markMine and not cfg.onlyMine then
             spec.groups[1] = { key = "buff_me", filter = "HELPFUL|PLAYER", candidate = cand, max = cfg.max, border = cfg.markColor or MINE, thickness = cfg.markThickness or 1 }
             spec.groups[2] = { key = "buff_ot", filter = "HELPFUL|!PLAYER", candidate = cand, max = cfg.max }
@@ -1129,7 +1152,7 @@ local function rowSpec(b, row, cfg)
         spec.groups = debuffGroups(cfg, hiddenFor(cfg), cfg.hideSelf ~= false and isSelfFrame(b))
     elseif row.kind == "crowd" then
         spec.dispelBorder = false
-        spec.groups[1] = { key = "cc", filter = "HARMFUL|CROWD_CONTROL", candidate = { excludeSpellIDs = HIDDEN_ALWAYS }, max = cfg.max, border = CROWD }
+        spec.groups[1] = { key = "cc", filter = "HARMFUL|CROWD_CONTROL", candidate = { excludeSpellIDs = HIDDEN_ALWAYS, maxDuration = durationCap(cfg) }, max = cfg.max, border = CROWD }
     elseif row.kind == "dispel" then
         spec.shape = "dispel"
         local showIcons = cfg.showIcons ~= false and cfg.showIcons == true

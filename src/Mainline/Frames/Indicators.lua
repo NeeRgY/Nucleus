@@ -112,8 +112,8 @@ local function dispatch(event, unit, ...)
                 for i = 1, #defs do runUpdate(b, defs[i], event, ...) end
             end
         end
-    elseif event == "PLAYER_REGEN_ENABLED" then
-        -- Combat is over: repaint the frames within a time budget instead of all in one frame.
+    elseif event == "PLAYER_REGEN_ENABLED" or event == "PLAYER_REGEN_DISABLED" then
+        -- Spread over several frames to avoid a spike.
         local all, snap = UF.AllButtons(), {}
         for n = 1, #all do snap[n] = all[n] end
         N.RunSliced(snap, function(b)
@@ -629,16 +629,18 @@ Indicators.Register("privateMarker", {
 
 
 
--- Accepted / declined summons drop off after a few seconds (`since` stamps the first sighting).
+-- The game can keep a pending summon forever, so it times out too.
 local SUMMON_FADE = 6
-local function summonStillShown(b, key)
+local SUMMON_PENDING_MAX = 120
+local function summonStillShown(b, key, limit)
+    limit = limit or SUMMON_FADE
     local seen = b._summonSeen
     if not seen or seen.key ~= key then
         seen = { key = key, t = GetTime() }
         b._summonSeen = seen
-        C_Timer.After(SUMMON_FADE + 0.1, function() Indicators.UpdateAll(b) end)
+        C_Timer.After(limit + 0.1, function() Indicators.UpdateAll(b) end)
     end
-    return GetTime() - seen.t < SUMMON_FADE
+    return GetTime() - seen.t < limit
 end
 
 local OTHER_PARTY_TEX = "Interface\\LFGFrame\\LFG-Eye"
@@ -767,14 +769,14 @@ Indicators.Register("statusIcon", {
     events = {
         "UNIT_PHASE", "UNIT_FLAGS", "PARTY_MEMBER_ENABLE", "PARTY_MEMBER_DISABLE",
         "INCOMING_SUMMON_CHANGED", "INCOMING_RESURRECT_CHANGED", "GROUP_ROSTER_UPDATE",
-        "UNIT_AURA", "UNIT_HEALTH",
+        "UNIT_AURA",
     },
     create = function(b)
         local t = (b.topOverlay or b.overlay or b):CreateTexture(nil, "OVERLAY", nil, 7)
         t:Hide()
         return t
     end,
-    update = function(b, icon)
+    update = function(b, icon, event)
         local o = N.db[b.groupKey].indicators.statusIcon
 
         if b._mock then
@@ -803,6 +805,10 @@ Indicators.Register("statusIcon", {
 
         local u = b.unit
         if not u then icon:Hide(); return end
+        if event == "UNIT_AURA" then
+            local gone = UnitIsDeadOrGhost(u)
+            if not IsSecret(gone) and not gone and not inBattleground() then return end
+        end
 
         if isShown(o, "otherParty") then
             local otherParty = _G.UnitInOtherParty and UnitInOtherParty(u)
@@ -844,13 +850,16 @@ Indicators.Register("statusIcon", {
                         if summonStillShown(b, "declined") then
                             setStatusTex(icon, SUMMON_TEX.declined); return
                         end
-                    else
-                        b._summonSeen = nil
+                    elseif summonStillShown(b, "pending", SUMMON_PENDING_MAX) then
                         setStatusTex(icon, SUMMON_TEX.pending); return
                     end
+                else
+                    b._summonSeen = nil
                 end
             elseif cs and cs.HasIncomingSummon and cs.HasIncomingSummon(u) then
-                setStatusTex(icon, SUMMON_TEX.pending); return
+                if summonStillShown(b, "pending", SUMMON_PENDING_MAX) then
+                    setStatusTex(icon, SUMMON_TEX.pending); return
+                end
             end
         end
 
@@ -1147,13 +1156,31 @@ end
 
 -- "drinking" when a drink is on the unit (also with food), "eating" when there is only food.
 -- Out of combat only: the game seals other units' auras in combat.
+-- Own buffs stay readable by spell ID while the group fights.
+local function ownConsume()
+    local get = C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID
+    if not get then return nil end
+    for _, id in ipairs(DRINK_IDS) do
+        if get(id) then return "drinking" end
+    end
+    for _, id in ipairs(FOOD_IDS) do
+        if get(id) then return "eating" end
+    end
+    return nil
+end
+
 local function consumeState(b)
-    if InCombatLockdown() or not (N.AuraCache and N.AuraCache.Each) then return nil end
+    local own = UnitIsUnit(b.unit, "player")
+    if not own and (InCombatLockdown() or not (N.AuraCache and N.AuraCache.Each)) then return nil end
     -- The status updates on every health change: look at the auras once a second at most.
     local now = GetTime()
     if b._drinkAt and now - b._drinkAt < 1 then return b._consume end
     b._drinkAt = now
     b._consume = nil
+    if own then
+        b._consume = ownConsume()
+        if b._consume or InCombatLockdown() or not (N.AuraCache and N.AuraCache.Each) then return b._consume end
+    end
     local sets = consumeOf()
     local drinking, eating = false, false
     for _, d in ipairs(N.AuraCache.Each(b.unit, "HELPFUL")) do
@@ -1235,6 +1262,29 @@ N:On("NUCLEUS_DB_READY", function()
     end)
 end)
 
+-- The aura cache may miss your own drink while the group fights.
+do
+    local function poke(unit)
+        local set = N.UnitFrame and N.UnitFrame.ButtonsOfUnit(unit)
+        if not set then return end
+        for child in pairs(set) do
+            if child._drinkAt then
+                child._drinkAt = nil
+                Indicators.UpdateOne(child, "status")
+            end
+        end
+    end
+    local f = CreateFrame("Frame")
+    f:RegisterUnitEvent("UNIT_AURA", "player")
+    f:SetScript("OnEvent", function()
+        poke("player")
+        if IsInRaid() then
+            local i = UnitInRaid("player")
+            if i then poke("raid" .. i) end
+        end
+    end)
+end
+
 local function formatElapsed(sec)
     sec = math.max(0, math.floor(sec))
     local h = math.floor(sec / 3600)
@@ -1257,7 +1307,7 @@ end
 
 Indicators.Register("status", {
     events = {
-        "UNIT_CONNECTION", "UNIT_HEALTH", "UNIT_FLAGS", "PLAYER_FLAGS_CHANGED",
+        "UNIT_CONNECTION", "UNIT_FLAGS", "PLAYER_FLAGS_CHANGED",
         "INCOMING_SUMMON_CHANGED", "GROUP_ROSTER_UPDATE",
     },
     create = function(b)

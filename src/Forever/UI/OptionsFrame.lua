@@ -636,7 +636,7 @@ local function BuildLayout(p, key)
     size:AddRow(N.MakeSlider(size, L["Frame width"], 40, 260, 1,
         function() return N.db[key].width end,
         function(v) N:Set(key .. ".width", N.Round(v)) end))
-    size:AddRow(N.MakeSlider(size, L["Frame height"], 20, 120, 1,
+    size:AddRow(N.MakeSlider(size, L["Frame height"], 20, 300, 1,
         function() return N.db[key].height end,
         function(v) N:Set(key .. ".height", N.Round(v)) end))
     if key ~= "ownPet" and key ~= "partyTargets" then
@@ -2303,6 +2303,18 @@ local function BuildAuras(p, key, kind)
     elseif kind == "crowdControls" then
         c:AddRow(N.MakeCheckbox(c, L["Only what I can dispel"],
             function() return o.dispellableOnly end, function(v) N:Set(pth("dispellableOnly"), v) end))
+    end
+    if kind == "buffs" or kind == "crowdControls" or kind == "debuffs" or kind == "debuffs2"
+        or kind == "debuffs3" or kind == "debuffs4" then
+        local long = N.MakeDropdown(c, L["Duration filter"], {
+            { value = 0, text = L["DURFILTER_OFF"] },
+            { value = -1, text = L["DURFILTER_TIMED"] },
+            { value = 300, text = L["DURFILTER_5"] },
+            { value = 600, text = L["DURFILTER_10"] },
+            { value = 1800, text = L["DURFILTER_30"] },
+        }, function() return o.maxDuration or 0 end, function(v) N:Set(pth("maxDuration"), v) end)
+        N.SetTip(long, L["Duration filter"], L["DURFILTER_TIP"])
+        c:AddRow(long)
     end
     p:AddCard(c)
 
@@ -4222,7 +4234,7 @@ local RES_SPELLS = {
 }
 
 -- Spells that heal friends and hurt enemies (Penance, Holy Shock, Holy Prism) read as harmful but belong in the list.
-local DUAL_IDS = { 1240720, 1240721, 1240723, 1240724, 1240727, 1240730, 1316991, 1316993, 1316995, 402284, 402289, 47540, 53005, 53006, 53007, 47757, 47758,
+local DUAL_IDS = { 1328548, 1240720, 1240721, 1240723, 1240724, 1240727, 1240730, 1316991, 1316993, 1316995, 402284, 402289, 47540, 53005, 53006, 53007, 47757, 47758,
     20473, 20929, 20930, 27174, 33072, 48824, 48825, 114165 }
 local dualNames
 local function isDualSpell(name)
@@ -5744,13 +5756,32 @@ local function BuildTopTabs()
 
     local inset, gap = 3, 2
     local n = #TABS
-    local bw = math.floor((WIN_W - 24 - inset * 2 - gap * (n - 1)) / n)
+    local avail = WIN_W - 24 - inset * 2 - gap * (n - 1)
+    local bw = math.floor(avail / n)
+    local probe = N.FontString(strip, 11)
+    local widths, total, longest = {}, 0, 0
+    for i, tab in ipairs(TABS) do
+        probe:SetText(tab.label)
+        widths[i] = math.ceil(probe:GetStringWidth()) + 12
+        total = total + widths[i]
+        if widths[i] > longest then longest = widths[i] end
+    end
+    probe:Hide()
+    if longest <= bw then
+        for i = 1, n do widths[i] = bw end
+    elseif total > avail then
+        for i = 1, n do widths[i] = math.floor(widths[i] * avail / total) end
+    else
+        local extra = math.floor((avail - total) / n)
+        for i = 1, n do widths[i] = widths[i] + extra end
+    end
     local prev
     for i, tab in ipairs(TABS) do
         local b = MakeTabButton(strip)
         b.tabId = tab.id
         b.label:SetText(tab.label)
-        b:SetSize(bw, TAB_H - inset * 2)
+        b.label:SetWidth(widths[i] - 4)
+        b:SetSize(widths[i], TAB_H - inset * 2)
         if prev then
             b:SetPoint("LEFT", prev, "RIGHT", gap, 0)
         else
@@ -5769,16 +5800,30 @@ local function BuildModeBar()
     prefix:SetTextColor(uc(M.color.textDim))
 
     local track = CreateFrame("Frame", nil, window)
-    track:SetSize(4 * 76 + 14, 26)
+    track:SetHeight(26)
     track:SetPoint("LEFT", prefix, "RIGHT", 10, 0)
     N.SkinRound(track, M.color.segment, M.color.line, true)
 
     local defs = { { "party", L["Group"] }, { "raid", L["Raid"] }, { "pets", L["Pets / NPCs"] }, { "spotlight", L["Spotlight"] } }
+    local probe = N.FontString(window, 12)
+    local bws, total = {}, 0
+    for i, d in ipairs(defs) do
+        probe:SetText(d[2])
+        bws[i] = math.max(76, math.ceil(probe:GetStringWidth()) + 18)
+        total = total + bws[i]
+    end
+    probe:Hide()
+    local room = WIN_W - 16 - prefix:GetStringWidth() - 10 - 12 - 104 - 2 - 22 - 130 - 8 - 2 * (#defs - 1)
+    if total > room then
+        for i = 1, #defs do bws[i] = math.floor(bws[i] * room / total) end
+        total = room
+    end
+    track:SetWidth(total + 2 * (#defs - 1) + 8)
     local prev
-    for _, d in ipairs(defs) do
+    for i, d in ipairs(defs) do
         local b = CreateFrame("Button", nil, track)
         b.mode = d[1]
-        b:SetSize(76, 20)
+        b:SetSize(bws[i], 20)
         if prev then b:SetPoint("LEFT", prev, "RIGHT", 2, 0)
         else b:SetPoint("LEFT", track, "LEFT", 3, 0) end
         local pill = b:CreateTexture(nil, "ARTWORK")
@@ -5789,6 +5834,7 @@ local function BuildModeBar()
         local label = N.FontString(b, 12)
         label:SetPoint("CENTER")
         label:SetText(d[2])
+        label:SetWidth(bws[i] - 4)
         local function paint()
             pill:SetVertexColor(uc(M.color.navActive))
             pill:SetShown(b._active)

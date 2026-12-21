@@ -345,15 +345,33 @@ local function wrapWheel(button)
     button:HookScript("OnEnter", function(self) hoveredWheel = self end)
     button:HookScript("OnLeave", function(self) if hoveredWheel == self then hoveredWheel = nil end end)
     button:HookScript("OnHide", function(self) if hoveredWheel == self then hoveredWheel = nil end end)
+    button:HookScript("OnShow", function(self) if self:IsMouseOver() then hoveredWheel = self end end)
     pcall(function()
         SecureHandlerWrapScript(button, "OnEnter", wheelHandler, [=[
             nucHover = self
+            nucLost = nil
             owner:ClearBindings()
             local snippet = owner:GetAttribute("wheelsnippet")
             if snippet and snippet ~= "" then owner:Run(snippet, self:GetName()) end
         ]=])
         SecureHandlerWrapScript(button, "OnLeave", wheelHandler, [=[ owner:ClearBindings() nucHover = nil ]=])
-        SecureHandlerWrapScript(button, "OnHide", wheelHandler, [=[ owner:ClearBindings() ]=])
+        -- Other frames hide all the time, only the hovered one may clear.
+        SecureHandlerWrapScript(button, "OnHide", wheelHandler, [=[
+            if nucHover ~= self then return end
+            owner:ClearBindings()
+            nucHover = nil
+            nucLost = self
+        ]=])
+        -- No new OnEnter after a short hide, so bind again.
+        SecureHandlerWrapScript(button, "OnShow", wheelHandler, [=[
+            if nucLost == self and self:IsUnderMouse() then
+                nucLost = nil
+                nucHover = self
+                owner:ClearBindings()
+                local snippet = owner:GetAttribute("wheelsnippet")
+                if snippet and snippet ~= "" then owner:Run(snippet, self:GetName()) end
+            end
+        ]=])
     end)
 end
 
