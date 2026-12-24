@@ -3696,11 +3696,12 @@ local function BuildTools(p, kind)
                 function() return r.hideNoItem ~= false end, function(v) N:Set(pth(rpath .. "hideNoItem"), v and true or false) end))
             local function choices(imbue)
                 local out = { { value = "auto", text = L["BR_AUTO"] }, { value = "off", text = L["BR_OFF"] } }
-                for _, b in ipairs(N.Tools.ReminderWeaponBuffs(imbue)) do out[#out + 1] = { value = b.key, text = b.name } end
+                local list = N.Tools.ReminderWeaponBuffs and N.Tools.ReminderWeaponBuffs(imbue) or {}
+                for _, b in ipairs(list) do out[#out + 1] = { value = b.key, text = b.name } end
                 return out
             end
             for _, hand in ipairs({ { "mh", L["BR_MAINHAND"] }, { "oh", L["BR_OFFHAND"] } }) do
-                if #N.Tools.ReminderWeaponBuffs(true) > 0 then
+                if N.Tools.ReminderWeaponBuffs and #N.Tools.ReminderWeaponBuffs(true) > 0 then
                     rc:AddRow(N.MakeDropdown(rc, hand[2] .. ": " .. L["BR_IMBUE"], choices(true),
                         function() return r[hand[1]] and r[hand[1]].imbue or "auto" end,
                         function(v) N:Set(pth(rpath .. hand[1] .. ".imbue"), v) end))
