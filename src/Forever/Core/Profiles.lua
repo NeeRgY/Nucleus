@@ -8,7 +8,7 @@ N.Profiles = P
 local LibSerialize = LibStub and LibStub:GetLibrary("LibSerialize", true)
 local LibDeflate = LibStub and LibStub:GetLibrary("LibDeflate", true)
 
-P.KEYS = { "party", "raid", "tooltip", "core", "ping", "clickCasting", "targetedSpellBars", "actions", "auraSounds", "tools", "ownPet", "groupPets", "npc", "partyTargets", "spotlight" }
+P.KEYS = { "party", "raid", "tooltip", "core", "ping", "clickCasting", "targetedSpellBars", "actions", "auraSounds", "tools", "ownPet", "groupPets", "npc", "partyTargets", "spotlight", "playerFrame", "targetFrame" }
 local KEYSET = {}
 for _, k in ipairs(P.KEYS) do KEYSET[k] = true end
 P.KEYSET = KEYSET
@@ -64,7 +64,21 @@ end
 -- The parts of the Group's settings the Raid can share.
 P.LINK_CATEGORIES = { "appearance", "indicators", "auras", "customIndicators" }
 
+-- Target frame "Sync with Player": everything but the position follows the Player frame.
+-- The shared parts point at the Player's tables; the size is copied (see N:Set for live edits).
+P.TARGET_SYNC_SIZE = { width = true, height = true }
+
+local function linkTarget(tbl)
+    local target, player = tbl.targetFrame, tbl.playerFrame
+    if type(target) ~= "table" or type(player) ~= "table" or target.syncPlayer ~= true then return end
+    for _, cat in ipairs(P.LINK_CATEGORIES) do
+        if type(player[cat]) == "table" then target[cat] = player[cat] end
+    end
+    target.width, target.height = player.width, player.height
+end
+
 local function linkGroups(tbl)
+    linkTarget(tbl)
     local raid, party = tbl.raid, tbl.party
     if type(raid) ~= "table" or type(party) ~= "table" or type(raid.link) ~= "table" then return end
     for _, cat in ipairs(P.LINK_CATEGORIES) do
@@ -203,7 +217,7 @@ P.BumpGeneration = bumpGeneration
 
 -- Replays settings events so every module re-reads the active profile.
 local function reapply()
-    for _, sec in ipairs({ "party", "raid", "ownPet", "groupPets", "npc", "partyTargets", "spotlight" }) do
+    for _, sec in ipairs({ "party", "raid", "ownPet", "groupPets", "npc", "partyTargets", "spotlight", "playerFrame", "targetFrame" }) do
         N:Fire("NUCLEUS_SETTING_CHANGED", sec, sec .. ".enabled", N.db[sec].enabled)
         N:Fire("NUCLEUS_SETTING_CHANGED", sec, sec .. ".width", N.db[sec].width)
         N:Fire("NUCLEUS_SETTING_CHANGED", sec, sec .. ".hideBlizzard", N.db[sec].hideBlizzard)
@@ -317,7 +331,7 @@ local SYNC_FIELDS = {
 }
 local SYNC_TABLES = { appearance = "appearance", indicators = "indicators", auras = "auras", custom = "customIndicators" }
 P.SYNC_GROUP_PARTS = { "size", "layout", "position", "appearance", "indicators", "auras", "custom" }
-P.SYNC_WHOLE = { "ownPet", "groupPets", "npc", "partyTargets", "spotlight", "tooltip", "clickCasting", "targetedSpellBars",
+P.SYNC_WHOLE = { "ownPet", "groupPets", "npc", "partyTargets", "spotlight", "playerFrame", "targetFrame", "tooltip", "clickCasting", "targetedSpellBars",
                  "actions", "auraSounds", "tools", "ping" }
 
 function P.SyncConfig() return raw and raw.profileSync end
@@ -519,6 +533,40 @@ function P.SetLink(cat, on)
         raid[cat] = party[cat]
     else
         raid[cat] = N.DeepCopy(party[cat])
+    end
+    bumpGeneration(activeName)
+    reapply()
+    N:Fire("NUCLEUS_PROFILE_CHANGED", activeName)
+end
+
+function P.IsTargetSynced()
+    local t = N.db and N.db.targetFrame
+    return t and t.syncPlayer == true or false
+end
+
+-- Whether a Player / Target setting (second path part) is shared while the Target syncs with the Player.
+function P.IsTargetSyncedField(field)
+    if not P.IsTargetSynced() then return false end
+    if P.TARGET_SYNC_SIZE[field] then return true end
+    for _, cat in ipairs(P.LINK_CATEGORIES) do
+        if cat == field then return true end
+    end
+    return false
+end
+
+-- Switching on replaces the Target's settings with the Player's; off keeps them as the Target's own copy.
+function P.SetTargetSync(on)
+    local target, player = active.targetFrame, active.playerFrame
+    if not (target and player) then return end
+    on = on and true or false
+    if (target.syncPlayer == true) == on then return end
+    target.syncPlayer = on
+    if on then
+        linkTarget(active)
+    else
+        for _, cat in ipairs(P.LINK_CATEGORIES) do
+            if type(target[cat]) == "table" then target[cat] = N.DeepCopy(target[cat]) end
+        end
     end
     bumpGeneration(activeName)
     reapply()
