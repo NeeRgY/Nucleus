@@ -139,10 +139,18 @@ local function mockFor(i, key)
     }
 end
 
+local function cfgOf(key)
+    return N.db[key]
+end
+
 local function count(key)
-    local cfg = N.db[key]
-    if key == "party" then return cfg.showPlayer and 5 or 4 end
-    if key == "ownPet" or key == "npc" then return 1 end
+    local cfg = cfgOf(key)
+    if key == "party" then
+        local sp = cfg.showPlayer
+        if N.PartyShowPlayer then sp = N.PartyShowPlayer() end
+        return sp and 5 or 4
+    end
+    if key == "ownPet" or key == "npc" or key == "playerFrame" or key == "targetFrame" then return 1 end
     if key == "groupPets" or key == "partyTargets" then return 4 end
     if key == "spotlight" then return 3 end
     if key == "raid" then
@@ -156,7 +164,7 @@ local function count(key)
 end
 
 local function blockLayout(key, n)
-    local cfg = N.db[key]
+    local cfg = cfgOf(key)
     local w, h, sp = cfg.width, cfg.height, cfg.spacing
     local colSp = cfg.columnSpacing or sp
     local horizontal = cfg.orientation == "horizontal"
@@ -184,7 +192,7 @@ function TM.BlockSize(key)
 end
 
 local function place(container, key, pool, n)
-    local cfg = N.db[key]
+    local cfg = cfgOf(key)
     local w, h, sp = cfg.width, cfg.height, cfg.spacing
     local perCol, horizontal, totalW, totalH, colSp = blockLayout(key, n)
     local rev = cfg.reverse
@@ -256,9 +264,9 @@ local function makeHandle(container, key)
     label:SetTextColor(M.color.accentBright[1], M.color.accentBright[2], M.color.accentBright[3])
     local title = N.L[({ party = "Party Frames", raid = "Raid Frames", ownPet = "Own Pet Frame",
         groupPets = "Group Pet Frames", npc = "NPC Companion Frames", partyTargets = "Party Target Frames",
-        spotlight = "Spotlight Frame" })[key]]
+        spotlight = "Spotlight Frame", playerFrame = "Player Frame", targetFrame = "Target Frame" })[key]]
     local function restyleHandle()
-        local cfg = N.db[key]
+        local cfg = cfgOf(key)
         local flip = cfg.reverse and cfg.orientation ~= "horizontal" and true or false
         N.StyleMover(a, label, title, container, flip)
     end
@@ -349,7 +357,8 @@ local PET_NAMES = { ownPet = { "Fenrir" }, groupPets = { "Spirit Wolf", "Imp", "
     partyTargets = { "Defias Thug", "Kobold", "Murloc", "Boar" } }
 
 local function buildKey(key, force)
-    if not force and not N.db[key].enabled and not N.PET_KEYS[key] and key ~= "spotlight" then return end
+    if not force and not cfgOf(key).enabled and not N.PET_KEYS[key]
+        and key ~= "spotlight" and key ~= "playerFrame" and key ~= "targetFrame" then return end
 
     local container = containers[key]
     if not container then
@@ -358,7 +367,7 @@ local function buildKey(key, force)
         pools[key] = {}
         makeHandle(container, key)
     end
-    local cfg = N.db[key]
+    local cfg = cfgOf(key)
     container:ClearAllPoints()
     container:SetPoint(anchorCorner(cfg, key), UIParent, cfg.point, cfg.x, cfg.y)
     container:SetSize(cfg.width, cfg.height)
@@ -377,7 +386,16 @@ local function buildKey(key, force)
         end
         UF.LayoutBars(b)
         b:Show()
-        local mock = mockFor(order and order[i] or i, key)
+        local mock = mockFor(order and order[i] or (key == "targetFrame" and 2 or i), key)
+        if key == "playerFrame" then
+            -- The player frame previews the actual player.
+            mock.name = N.WithSurname(UnitName("player")) or mock.name
+            mock.class = select(2, UnitClass("player")) or mock.class
+            mock.isSelf = true
+        elseif key == "targetFrame" then
+            mock.name = L["Target Frame"]
+            mock.isSelf = false
+        end
         if N.PET_KEYS[key] then
             mock.name = PET_NAMES[key][(i - 1) % #PET_NAMES[key] + 1]
             mock.role, mock.isLeader, mock.readyCheck, mock.raidMarker, mock.raidRole = nil, false, nil, nil, nil; mock.privateMarker = nil
@@ -422,20 +440,29 @@ local NPC_SIDES = {
     RIGHT = { "TOPLEFT", "TOPRIGHT" }, LEFT = { "TOPRIGHT", "TOPLEFT" },
     TOP = { "BOTTOMLEFT", "TOPLEFT" }, BOTTOM = { "TOPLEFT", "BOTTOMLEFT" },
 }
-local SECTION_KEYS = { "party", "raid", "ownPet", "groupPets", "npc", "partyTargets", "spotlight" }
+local SECTION_KEYS = { "party", "raid", "ownPet", "groupPets", "npc", "partyTargets", "spotlight", "playerFrame", "targetFrame" }
 local function rebuild()
     if not active then return end
     local edited = N:Mode()
     local extra = N.db.testSections or {}
     for _, key in ipairs(SECTION_KEYS) do
-        if key == edited or extra[key] == true then
+        -- The player / target frames also preview beside the group frames while they are switched on.
+        local groupCtx = edited == "party" or edited == "playerFrame" or edited == "targetFrame"
+            or extra.party == true or extra.playerFrame == true or extra.targetFrame == true
+        local want = key == edited or extra[key] == true
+            or (key == "playerFrame" and N.db.playerFrame.enabled and groupCtx)
+            or (key == "targetFrame" and N.db.targetFrame.enabled and groupCtx)
+        if want then
             local attached = (key == "ownPet" or key == "groupPets" or key == "partyTargets") and N.db[key].attachEnabled
             if attached then
                 buildKey("party", true)
                 if containers.party then containers.party:Show() end
             end
-            local kc = N.db[key]
+            local kc = cfgOf(key)
             local hostKey = (key == "npc" and kc.attachEnabled) and (edited == "raid" and "raid" or "party") or nil
+            if key == "playerFrame" and N.PlayerAttached() then hostKey = "party" end
+            if key == "targetFrame" and N.TargetAttached() then hostKey = "playerFrame" end
+            local mirrored = key == "targetFrame" and N.TargetMirrored()
             local hosted = (key == "ownPet" or key == "groupPets" or key == "spotlight")
                 and not (key ~= "spotlight" and kc.attachEnabled)
             if hosted then
@@ -446,7 +473,8 @@ local function rebuild()
                 if on[ctx] then hostKey, hosted = ctx, ctx else hosted = nil end
             end
             if hostKey then
-                buildKey(hostKey, true)
+                -- The player frame is built (and placed on its own host) in its own turn of this loop.
+                if hostKey ~= "playerFrame" then buildKey(hostKey, true) end
                 if containers[hostKey] then containers[hostKey]:Show() end
             end
             local built = buildKey(key)
@@ -456,7 +484,7 @@ local function rebuild()
             end
             if attached and built then attachPreview(key) end
             if hostKey and built and containers[hostKey] then
-                local cfg = N.db[key]
+                local cfg = cfgOf(key)
                 local side, gap, shift = cfg.attachSide, cfg.attachGap or 2, cfg.attachShift or 0
                 if hosted == "raid" then
                     side, gap, shift = cfg.raidHostSide, cfg.raidHostGap or 4, cfg.raidHostShift or 0
@@ -470,6 +498,14 @@ local function rebuild()
                 elseif side == "BOTTOM" then x, y = shift, -gap end
                 containers[key]:ClearAllPoints()
                 containers[key]:SetPoint(s[1], containers[hostKey], s[2], x, y)
+            end
+            if mirrored and built and containers.playerFrame then
+                -- The preview of the target copies the preview of the player frame, flipped on the X axis.
+                local pl, pt = containers.playerFrame:GetLeft(), containers.playerFrame:GetTop()
+                if pl and pt then
+                    containers[key]:ClearAllPoints()
+                    containers[key]:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -pl, pt - UIParent:GetHeight())
+                end
             end
         elseif containers[key] then
             containers[key]:Hide()
