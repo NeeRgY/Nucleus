@@ -127,6 +127,8 @@ local MODE_TITLES = {
     ownPet = "Own Pet Frame", groupPets = "Group Pet Frames", npc = "NPC Companion Frames",
     partyTargets = "Party Target Frames",
     spotlight = "Spotlight Frame",
+    playerFrame = "Player Frame",
+    targetFrame = "Target Frame",
 }
 
 -- The Enabled ticks of the pet frames sit on several pages: drop the cached ones so they read the new value.
@@ -138,7 +140,7 @@ local function DropPages(modes)
 end
 
 local function BuildGeneralOverview(p, key)
-    if N.PET_KEYS[key] or key == "spotlight" then
+    if N.PET_KEYS[key] or key == "spotlight" or key == "playerFrame" or key == "targetFrame" then
         local pc = N.MakeCard(p, L[MODE_TITLES[key]])
         pc:AddRow(N.MakeCheckbox(pc, L["Enabled"],
             function() return N.db[key].enabled end,
@@ -147,6 +149,18 @@ local function BuildGeneralOverview(p, key)
                 DropPages({ "party", "raid" })
                 N.OptionsDropPanels("appearance/flow/" .. key)
             end))
+        if key == "playerFrame" then
+            pc:AddRow(N.MakeCheckbox(pc, L["Show when solo"],
+                function() return N.db.playerFrame.showSolo end,
+                function(v) N:Set("playerFrame.showSolo", v) end))
+        end
+        if key == "targetFrame" then
+            local sy = N.MakeCheckbox(pc, L["Sync with Player settings"],
+                function() return N.Profiles.IsTargetSynced() end,
+                function(v) N.Profiles.SetTargetSync(v) end)
+            N.SetTip(sy, L["Sync with Player settings"], L["SYNCPLAYER_TIP"])
+            pc:AddRow(sy)
+        end
         if key == "npc" then
             local mv = N.MakeCheckbox(pc, L["NPC_MOVE_COMPANIONS"],
                 function() return N.db.npc.moveCompanions end,
@@ -171,7 +185,7 @@ local function BuildGeneralOverview(p, key)
     frames:AddRow(N.MakeCheckbox(frames, L["Show when solo"],
         function() return N.db[key].showSolo end,
         function(v) N:Set(key .. ".showSolo", v) end))
-    if not (N.PET_KEYS[key] or key == "spotlight") then p:AddCard(frames) end
+    if not (N.PET_KEYS[key] or key == "spotlight" or key == "playerFrame" or key == "targetFrame") then p:AddCard(frames) end
 
     if key == "party" or key == "raid" then
         local pets = N.MakeCard(p, L["Pet frames"])
@@ -472,7 +486,7 @@ local function BuildLayout(p, key)
             DropPages({ "party", "raid" })
             N.OptionsDropPanels("general/flow/" .. key)
         end))
-    if key ~= "ownPet" and key ~= "partyTargets" then
+    if key ~= "ownPet" and key ~= "partyTargets" and key ~= "playerFrame" and key ~= "targetFrame" then
         layout:AddRow(N.MakeDropdown(layout, L["Orientation"], {
             { value = "vertical", text = L["Vertical"] },
             { value = "horizontal", text = L["Horizontal"] },
@@ -496,9 +510,11 @@ local function BuildLayout(p, key)
         }, function() return N.db.raid.sortMethod end,
            function(v) N:Set("raid.sortMethod", v) end))
     elseif key == "party" then
-        layout:AddRow(N.MakeCheckbox(layout, L["Show self"],
+        local sp = N.MakeCheckbox(layout, L["Show self"],
             function() return N.db.party.showPlayer end,
-            function(v) N:Set("party.showPlayer", v) end))
+            function(v) N:Set("party.showPlayer", v) end)
+        N.SetTip(sp, L["Show self"], L["SHOWSELF_PLAYER_TIP"])
+        layout:AddRow(sp)
     end
     p:AddCard(layout)
 
@@ -639,7 +655,7 @@ local function BuildLayout(p, key)
     size:AddRow(N.MakeSlider(size, L["Frame height"], 20, 300, 1,
         function() return N.db[key].height end,
         function(v) N:Set(key .. ".height", N.Round(v)) end))
-    if key ~= "ownPet" and key ~= "partyTargets" then
+    if key ~= "ownPet" and key ~= "partyTargets" and key ~= "playerFrame" and key ~= "targetFrame" then
         size:AddRow(N.MakeSlider(size, L["Spacing"], 0, 20, 1,
             function() return N.db[key].spacing end,
             function(v) N:Set(key .. ".spacing", N.Round(v)) end))
@@ -719,7 +735,45 @@ end
 
 local function BuildFramePosition(p, key)
     BuildPetSwitch(p, key)
-    if key ~= "partyTargets" then
+    if key == "playerFrame" then
+        local rel = N.MakeCard(p, L["Position relative to"])
+        rel:AddRow(N.MakeDropdown(rel, L["Position relative to"], {
+            { value = "group", text = L["REL_GROUP"] },
+            { value = "screen", text = L["REL_SCREEN"] },
+        }, function() return N.PlayerAttached() and "group" or "screen" end,
+           function(v)
+               N:Set("playerFrame.attachToGroup", v == "group")
+               -- The page shows the matching position cards: rebuild it.
+               N.OptionsDropPanels("position/flow/playerFrame")
+           end))
+        p:AddCard(rel)
+    elseif key == "targetFrame" then
+        local rel = N.MakeCard(p, L["Position relative to"])
+        rel:AddRow(N.MakeDropdown(rel, L["Position relative to"], {
+            { value = "screen", text = L["REL_SCREEN"] },
+            { value = "player", text = L["REL_PLAYER"] },
+        }, function() return N.db.targetFrame.attachToPlayer and "player" or "screen" end,
+           function(v)
+               N:Set("targetFrame.attachToPlayer", v == "player")
+               N.OptionsDropPanels("position/flow/targetFrame")
+           end))
+        if N.db.targetFrame.attachToPlayer ~= true then
+            local mi = N.MakeCheckbox(rel, L["Mirror Player frame position"],
+                function() return N.db.targetFrame.mirrorPlayer end,
+                function(v)
+                    N:Set("targetFrame.mirrorPlayer", v)
+                    -- Mirrored, the position controls are hidden: rebuild the page.
+                    N.OptionsDropPanels("position/flow/targetFrame")
+                end)
+            N.SetTip(mi, L["Mirror Player frame position"], L["MIRROR_PLAYER_TIP"])
+            rel:AddRow(mi)
+        end
+        p:AddCard(rel)
+    end
+    local attachedKey = (key == "playerFrame" and N.PlayerAttached())
+        or (key == "targetFrame" and N.db.targetFrame.attachToPlayer == true)
+    local mirroredKey = key == "targetFrame" and not attachedKey and N.db.targetFrame.mirrorPlayer == true
+    if key ~= "partyTargets" and not attachedKey and not mirroredKey then
         local pos = N.MakeCard(p, L["Frame position"])
         local POINTS = {
             { "TOPLEFT", "Top Left" }, { "TOP", "Top" }, { "TOPRIGHT", "Top Right" },
@@ -765,11 +819,16 @@ local function BuildFramePosition(p, key)
             function() return N.db[key].point or "TOPLEFT" end, changePoint)
         pos:AddRow(dd)
         widgets[#widgets + 1] = dd
-        local xs = N.MakeSlider(pos, L["X offset"], -3000, 3000, 1,
+        -- The player / target frames stay within one screen size of their anchor point.
+        local limX, limY = 3000, 3000
+        if key == "playerFrame" or key == "targetFrame" then
+            limX, limY = N.Round(UIParent:GetWidth()), N.Round(UIParent:GetHeight())
+        end
+        local xs = N.MakeSlider(pos, L["X offset"], -limX, limX, 1,
             function() return N.db[key].x or 0 end, function(v) N:Set(key .. ".x", N.Round(v)) end)
         pos:AddRow(xs)
         widgets[#widgets + 1] = xs
-        local ys = N.MakeSlider(pos, L["Y offset"], -3000, 3000, 1,
+        local ys = N.MakeSlider(pos, L["Y offset"], -limY, limY, 1,
             function() return N.db[key].y or 0 end, function(v) N:Set(key .. ".y", N.Round(v)) end)
         pos:AddRow(ys)
         widgets[#widgets + 1] = ys
@@ -856,6 +915,62 @@ local function BuildFramePosition(p, key)
         ah:SetHeight(ah:GetStringHeight() + 4)
         at:SetHeight(-at._y + ah:GetHeight() + N.CARD_PAD)
         p:AddCard(at)
+    end
+
+    if attachedKey then
+        -- Attached to the group frames (player) or the player frame (target): side, gap and sideways shift.
+        local function placeCard(title, defSide, hint, sideLabel)
+            local at = N.MakeCard(p, title)
+            local gapSlider, shiftSlider
+            local function relabel()
+                local side = N.db[key].attachSide
+                local sideways = (side == "LEFT" or side == "RIGHT")
+                if gapSlider then gapSlider.label:SetText(sideways and L["X offset"] or L["Y offset"]) end
+                if shiftSlider then shiftSlider.label:SetText(sideways and L["Y offset"] or L["X offset"]) end
+            end
+            -- The gap runs along the axis of the chosen side, the shift along the other one: each stays within
+            -- one screen size of that axis.
+            local sideNow = N.db[key].attachSide or defSide
+            local sidewaysNow = (sideNow == "LEFT" or sideNow == "RIGHT")
+            local function axisLimit(isGap)
+                local horizontal = (sidewaysNow == isGap)
+                return N.Round(horizontal and UIParent:GetWidth() or UIParent:GetHeight())
+            end
+            at:AddRow(N.MakeDropdown(at, sideLabel, {
+                { value = "TOP", text = L["Up"] },
+                { value = "BOTTOM", text = L["Down"] },
+                { value = "LEFT", text = L["Left"] },
+                { value = "RIGHT", text = L["Right"] },
+            }, function() return N.db[key].attachSide or defSide end,
+               function(v)
+                   N:Set(key .. ".attachSide", v)
+                   -- The slider limits depend on the side: rebuild the page.
+                   N.OptionsDropPanels("position/flow/" .. key)
+               end))
+            gapSlider = N.MakeSlider(at, L["Y offset"], -axisLimit(true), axisLimit(true), 1,
+                function() return N.db[key].attachGap or 3 end,
+                function(v) N:Set(key .. ".attachGap", N.Round(v)) end)
+            at:AddRow(gapSlider)
+            shiftSlider = N.MakeSlider(at, L["X offset"], -axisLimit(false), axisLimit(false), 1,
+                function() return N.db[key].attachShift or 0 end,
+                function(v) N:Set(key .. ".attachShift", N.Round(v)) end)
+            at:AddRow(shiftSlider)
+            relabel()
+            local ah = N.FontString(at, 11)
+            ah:SetPoint("TOPLEFT", at, "TOPLEFT", N.CARD_PAD, at._y)
+            ah:SetWidth(at:GetWidth() - 2 * N.CARD_PAD)
+            ah:SetJustifyH("LEFT")
+            ah:SetTextColor(uc(M.color.textDim))
+            ah:SetText(hint)
+            ah:SetHeight(ah:GetStringHeight() + 4)
+            at:SetHeight(-at._y + ah:GetHeight() + N.CARD_PAD)
+            p:AddCard(at)
+        end
+        if key == "playerFrame" then
+            placeCard(L["Attach to group frames"], "TOP", L["PLAYERFRAME_ATTACH_HINT"], L["Side of the group frames"])
+        else
+            placeCard(L["Attach to player frame"], "BOTTOM", L["TARGETFRAME_ATTACH_HINT"], L["Side of the player frame"])
+        end
     end
 
     if key == "ownPet" or key == "groupPets" or key == "spotlight" then
@@ -5804,7 +5919,9 @@ local function BuildModeBar()
     track:SetPoint("LEFT", prefix, "RIGHT", 10, 0)
     N.SkinRound(track, M.color.segment, M.color.line, true)
 
-    local defs = { { "party", L["Group"] }, { "raid", L["Raid"] }, { "pets", L["Pets / NPCs"] }, { "spotlight", L["Spotlight"] } }
+    local defs = { { "party", L["Group"] }, { "raid", L["Raid"] }, { "playerFrame", L["MODE_playerFrame"] },
+        { "targetFrame", L["MODE_targetFrame"] },
+        { "pets", L["Pets / NPCs"] }, { "spotlight", L["Spotlight"] } }
     local probe = N.FontString(window, 12)
     local bws, total = {}, 0
     for i, d in ipairs(defs) do
@@ -5907,7 +6024,7 @@ local function BuildModeBar()
     title:SetTextColor(uc(M.color.textDim))
     title:SetText(L["TEST_SECTIONS"])
     local boxes = {}
-    local sections = { "party", "raid", "ownPet", "groupPets", "npc", "spotlight" }
+    local sections = { "party", "raid", "ownPet", "groupPets", "npc", "spotlight", "playerFrame", "targetFrame" }
     for i, key in ipairs(sections) do
         local cb = N.MakeCheckbox(menu, L["MODE_" .. key],
             function()
@@ -6183,6 +6300,8 @@ local MODE_HITS = {
     { mode = "groupPets", title = "Group Pet Frames" },
     { mode = "npc", title = "NPC Companion Frames" },
     { mode = "partyTargets", title = "Party Target Frames" },
+    { mode = "playerFrame", title = "Player Frame", path = "MODE_playerFrame", keywords = "player self own me" },
+    { mode = "targetFrame", title = "Target Frame", path = "MODE_targetFrame", keywords = "target enemy focus" },
 }
 local modeHitList
 local function modeHits()
@@ -6193,10 +6312,11 @@ local function modeHits()
         local en = N.EnglishOf and N.EnglishOf(label) or h.title
         local e = {
             label = label, kind = "mode",
-            hay = foldText(label) .. "\n" .. foldText(en) .. "\n" .. foldText(L["Pets / NPCs"]) .. "\npet pets npc",
+            hay = foldText(label) .. "\n" .. foldText(en) .. "\n" .. foldText(L["Pets / NPCs"]) .. "\npet pets npc"
+                .. (h.keywords and ("\n" .. h.keywords) or ""),
         }
         modeHitList[#modeHitList + 1] = {
-            e = e, ctx = { key = "mode/" .. h.mode, tab = "general", sub = "overview" }, path = L["Pets / NPCs"],
+            e = e, ctx = { key = "mode/" .. h.mode, tab = "general", sub = "overview" }, path = L[h.path or "Pets / NPCs"],
             go = function()
                 N:SetMode(h.mode)
                 RefreshMode()
