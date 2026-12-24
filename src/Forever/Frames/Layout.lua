@@ -11,7 +11,16 @@ local ANCHOR_TITLES = {
     party = "Party Frames", raid = "Raid Frames",
     ownPet = "Own Pet Frame", groupPets = "Group Pet Frames", npc = "NPC Companion Frames",
     spotlight = "Spotlight Frame",
+    playerFrame = "Player Frame", targetFrame = "Target Frame",
 }
+
+-- The player frame hangs on the party block, the target frame (when chosen) on the player frame: they get a
+-- handle whenever they are switched on. Set to the screen instead, they behave like the other free frames.
+local function isAttachedMover(key)
+    if key == "playerFrame" then return N.PlayerAttached and N.PlayerAttached() or false end
+    if key == "targetFrame" then return N.TargetAttached and N.TargetAttached() or false end
+    return false
+end
 
 function N.StyleMover(a, label, text, target, flip)
     local scale = ((N.db and N.db.moverSize) or 100) / 100
@@ -47,6 +56,13 @@ function N.StyleMover(a, label, text, target, flip)
 end
 
 function N.MoverWanted(key)
+    if isAttachedMover(key) then
+        if not N.db then return false end
+        local on = N.db[key].enabled
+        local h = N.headers and N.headers[key]
+        -- No handle for a frame that is not on screen (no target, in a raid, ...).
+        return on and h and h:IsShown() and true or false
+    end
     if N.IsHosted and N.IsHosted(key) then return false end
     if key == "spotlight" and N.db and N.db.spotlight and N.db.spotlight.enabled
         and not (N.OptionsOpen and N.OptionsOpen()) and not (N.TestMode and N.TestMode.IsActive and N.TestMode.IsActive()) then
@@ -95,8 +111,14 @@ local function makeAnchor(key)
     label:SetTextColor(M.color.accentBright[1], M.color.accentBright[2], M.color.accentBright[3])
     -- Reversed vertical growth puts the handle below the block.
     local function restyle()
-        local cfg = N.db[key]
-        local flip = cfg.reverse and cfg.orientation ~= "horizontal" and true or false
+        local flip
+        if isAttachedMover(key) then
+            -- Handle on the far side of the party block, so it does not sit between the two.
+            flip = N.db[key].attachSide == "BOTTOM"
+        else
+            local cfg = N.db[key]
+            flip = cfg.reverse and cfg.orientation ~= "horizontal" and true or false
+        end
         N.StyleMover(a, label, L[ANCHOR_TITLES[key]], header, flip)
     end
     a._restyle = restyle
@@ -125,6 +147,11 @@ local function makeAnchor(key)
         if not m then return end
         a._moving = nil
         m:StopMovingOrSizing()
+        if isAttachedMover(key) then
+            -- Dragging re-attaches the frame to the nearest side of the party block.
+            N.AttachedFrameDragStop(key)
+            return
+        end
         local point = N.db[key].point
         local mx, my = pointXY(m, point)
         local ux, uy = pointXY(UIParent, point)
@@ -162,7 +189,7 @@ function N.ToggleAnchors()
 end
 
 function N.Layout_Init()
-    for _, key in ipairs({ "party", "raid", "ownPet", "groupPets", "npc", "spotlight" }) do
+    for _, key in ipairs({ "party", "raid", "ownPet", "groupPets", "npc", "spotlight", "playerFrame", "targetFrame" }) do
         makeAnchor(key)
     end
     N.RefreshLock()
@@ -176,6 +203,10 @@ N:On("NUCLEUS_SETTING_CHANGED", function(_, _, path)
     elseif path:find("%.reverse$") or path:find("%.orientation$") then
         -- The handle follows reverse growth and orientation.
         N.RefreshLock()
+    elseif path and (path == "playerFrame.enabled" or path:find("^playerFrame%.attach")
+        or path:find("^targetFrame%.attach") or path == "targetFrame.mirrorPlayer") then
+        -- The handles follow the toggle, placement and relative-to choice (attachToGroup / attachToPlayer).
+        N.RefreshLock()
     end
 end)
 
@@ -186,3 +217,14 @@ groupWatch:RegisterEvent("GROUP_ROSTER_UPDATE")
 groupWatch:RegisterEvent("PLAYER_ENTERING_WORLD")
 groupWatch:SetScript("OnEvent", function() N.RefreshLock() end)
 N:On("NUCLEUS_TEST_MODE", function() N.RefreshLock() end)
+
+-- The player / target handles follow their frame's visibility (target picked, group formed, ...).
+do
+    local watcher = CreateFrame("Frame")
+    watcher:RegisterEvent("PLAYER_TARGET_CHANGED")
+    watcher:RegisterEvent("GROUP_ROSTER_UPDATE")
+    watcher:RegisterEvent("PLAYER_ENTERING_WORLD")
+    watcher:SetScript("OnEvent", function()
+        C_Timer.After(0, N.RefreshLock)
+    end)
+end
