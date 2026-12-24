@@ -116,7 +116,7 @@ N:On("ADDON_LOADED", function(_, name)
     end
 end)
 
-N.GROUP_KEYS = { party = true, raid = true, ownPet = true, groupPets = true, npc = true, partyTargets = true, spotlight = true }
+N.GROUP_KEYS = { party = true, raid = true, ownPet = true, groupPets = true, npc = true, partyTargets = true, spotlight = true, playerFrame = true, targetFrame = true }
 N.SPOTLIGHT_MAX = 10 -- most frames the spotlight group can show
 N.PET_KEYS = { ownPet = true, groupPets = true, npc = true, partyTargets = true }
 N.PET_ORDER = { "ownPet", "groupPets", "npc", "partyTargets" }
@@ -143,6 +143,13 @@ function N:Set(path, value)
     if (keys[1] == "raid" or keys[1] == "party") and keys[2] and N.Profiles and N.Profiles.IsLinked
         and N.Profiles.IsLinked(keys[2]) then
         local other = (keys[1] == "raid") and "party" or "raid"
+        self:Fire("NUCLEUS_SETTING_CHANGED", other, other .. path:sub(#keys[1] + 1), value)
+    end
+    -- Target frame synced with the Player frame: the other frame follows every shared setting.
+    if (keys[1] == "playerFrame" or keys[1] == "targetFrame") and keys[2] and N.Profiles
+        and N.Profiles.IsTargetSyncedField(keys[2]) then
+        local other = (keys[1] == "playerFrame") and "targetFrame" or "playerFrame"
+        if N.Profiles.TARGET_SYNC_SIZE[keys[2]] then self.db[other][keys[2]] = value end
         self:Fire("NUCLEUS_SETTING_CHANGED", other, other .. path:sub(#keys[1] + 1), value)
     end
 end

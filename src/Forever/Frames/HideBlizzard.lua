@@ -94,6 +94,10 @@ end
 
 local function wantRaid() return N.db and N.db.raid.hideBlizzard end
 local function wantParty() return N.db and N.db.party.hideBlizzard end
+-- The Player module shows you in the group frames: the default player frame steps aside while it is on.
+local function wantPlayer() return N.db and N.db.playerFrame and N.db.playerFrame.enabled and true or false end
+-- Same for the target frame: the default target frame steps aside while it is on.
+local function wantTarget() return N.db and N.db.targetFrame and N.db.targetFrame.enabled and true or false end
 
 -- Stripping events only saves CPU, so it yields to the ping display; enabling ping later needs a /reload.
 local function pingWantsEvents() return N.db and N.db.ping and N.db.ping.enabled end
@@ -136,11 +140,23 @@ end
 
 local function apply()
     local hr, hp = wantRaid(), wantParty()
+    local hpl = wantPlayer()
 
     conceal(_G.CompactRaidFrameManager, hr or hp)
     conceal(_G.CompactRaidFrameContainer, hr)
     conceal(_G.CompactPartyFrame, hp)
     conceal(_G.PartyFrame, hp)
+
+    -- Default player frame: hidden while the Player module is on, back when it is switched off.
+    conceal(_G.PlayerFrame, hpl)
+    fade(_G.PlayerFrame, hpl)
+    sweep(_G.PlayerFrame, hpl, 1, "PlayerFrame")
+
+    -- Default target frame: hidden while the Player module's target frame is on.
+    local ht = wantTarget()
+    conceal(_G.TargetFrame, ht)
+    fade(_G.TargetFrame, ht)
+    sweep(_G.TargetFrame, ht, 1, "TargetFrame")
 
     local keepEvents = pingWantsEvents()
     for i = 1, 4 do
@@ -190,12 +206,12 @@ local function installHooks()
     if hooked then return end
     hooked = true
 
-    for _, name in ipairs({ "CompactRaidFrameManager", "CompactRaidFrameContainer", "CompactPartyFrame" }) do
+    for _, name in ipairs({ "CompactRaidFrameManager", "CompactRaidFrameContainer", "CompactPartyFrame", "PlayerFrame", "TargetFrame" }) do
         local f = _G[name]
         if f and f.Show then hooksecurefunc(f, "Show", deferApply) end
     end
     -- Something (Edit Mode, another addon) raising a hidden container's alpha again: put it back.
-    for _, name in ipairs({ "CompactRaidFrameManager", "CompactRaidFrameContainer", "CompactPartyFrame", "PartyFrame" }) do
+    for _, name in ipairs({ "CompactRaidFrameManager", "CompactRaidFrameContainer", "CompactPartyFrame", "PartyFrame", "PlayerFrame", "TargetFrame" }) do
         local f = _G[name]
         if f and f.SetAlpha then
             hooksecurefunc(f, "SetAlpha", function(self, a)
@@ -203,12 +219,16 @@ local function installHooks()
                 local hide = (self == _G.CompactRaidFrameContainer and wantRaid())
                     or ((self == _G.CompactPartyFrame or self == _G.PartyFrame) and wantParty())
                     or (self == _G.CompactRaidFrameManager and (wantRaid() or wantParty()))
+                    or (self == _G.PlayerFrame and wantPlayer())
+                    or (self == _G.TargetFrame and wantTarget())
                 if hide then deferApply() end
             end)
             hooksecurefunc(f, "SetScale", function(self, sc)
                 if not N.IsSecret(sc) and (type(sc) ~= "number" or sc <= 0.01) then return end
                 local hide = (self == _G.CompactRaidFrameContainer and wantRaid())
                     or ((self == _G.CompactPartyFrame or self == _G.PartyFrame) and wantParty())
+                    or (self == _G.PlayerFrame and wantPlayer())
+                    or (self == _G.TargetFrame and wantTarget())
                 if hide then deferApply() end
             end)
         end
@@ -277,7 +297,7 @@ SlashCmdList.NUCLEUSBLIZZ = function()
             walk(k, p, depth + 1)
         end
     end
-    for _, n in ipairs({ "CompactRaidFrameManager", "CompactRaidFrameContainer", "CompactPartyFrame", "PartyFrame" }) do
+    for _, n in ipairs({ "CompactRaidFrameManager", "CompactRaidFrameContainer", "CompactPartyFrame", "PartyFrame", "PlayerFrame", "TargetFrame" }) do
         local f = _G[n]
         if f then
             local parent = f:GetParent()
@@ -326,7 +346,8 @@ function HB.Init()
     watcher:SetScript("OnEvent", apply)
 
     N:On("NUCLEUS_SETTING_CHANGED", function(_, _, path)
-        if path == "party.hideBlizzard" or path == "raid.hideBlizzard" or path == "ping.enabled" then
+        if path == "party.hideBlizzard" or path == "raid.hideBlizzard" or path == "ping.enabled"
+            or path == "playerFrame.enabled" or path == "targetFrame.enabled" then
             apply()
         end
     end)

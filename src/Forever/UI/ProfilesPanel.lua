@@ -584,6 +584,7 @@ local PART_LABEL = {
 }
 local WHOLE_LABEL = {
     ownPet = "MODE_ownPet", groupPets = "MODE_groupPets", npc = "MODE_npc", partyTargets = "MODE_partyTargets", spotlight = "MODE_spotlight",
+    playerFrame = "MODE_playerFrame", targetFrame = "MODE_targetFrame",
     tooltip = "Tooltip", clickCasting = "Click-Casting", targetedSpellBars = "Targeted Spell Bars",
     actions = "Actions", auraSounds = "Aura sounds", tools = "Utilities", ping = "Ping",
 }

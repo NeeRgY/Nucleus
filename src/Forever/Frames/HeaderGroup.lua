@@ -41,9 +41,75 @@ local function hostPoints(cfg)
     return HOST_SIDES[side][1], HOST_SIDES[side][2], x, y
 end
 
+-- Whether the player frame hangs on the group frames (default) or sits free on the screen.
+function N.PlayerAttached()
+    local cfg = N.db and N.db.playerFrame
+    return cfg ~= nil and cfg.attachToGroup ~= false
+end
+
+-- Whether the target frame hangs on the player frame: chosen, and the player frame is switched on.
+function N.TargetAttached()
+    local cfg = N.db and N.db.targetFrame
+    return cfg ~= nil and cfg.attachToPlayer == true and N.db.playerFrame.enabled == true
+end
+
+-- Whether the target frame copies the player frame's position, flipped on the X axis (screen mode only).
+function N.TargetMirrored()
+    local cfg = N.db and N.db.targetFrame
+    return cfg ~= nil and cfg.mirrorPlayer == true and N.db.playerFrame.enabled == true and not N.TargetAttached()
+end
+
+-- Puts the target frame where the player frame is, reflected across the vertical centre line of the screen:
+-- the distance from the left edge becomes the distance from the right edge, the height stays.
+local function placeMirrored(container)
+    local p = N.headers.playerFrame
+    local left, top = p and p:GetLeft(), p and p:GetTop()
+    if not (left and top) then return false end
+    container:ClearAllPoints()
+    container:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -left, top - UIParent:GetHeight())
+    return true
+end
+N.PlaceMirrored = placeMirrored
+
 function N.IsHosted(key)
+    -- An attached (or mirrored) player / target frame follows its host: no move handle of its own.
+    if key == "playerFrame" then return N.PlayerAttached() end
+    if key == "targetFrame" then return N.TargetAttached() or N.TargetMirrored() end
     return hostFor(key, N.db and N.db[key]) ~= nil
 end
+
+-- After dragging the player frame (or the target frame hung on it): hang it on the nearest side of its host
+-- (the party block, or the player frame) again, keeping the dragged distance (gap) and sideways offset (shift).
+function N.AttachedFrameDragStop(key)
+    local c, host = N.headers[key], (key == "targetFrame") and N.headers.playerFrame or N.headers.party
+    if not (c and host) then return end
+    local hl, hr, ht, hb = host:GetLeft(), host:GetRight(), host:GetTop(), host:GetBottom()
+    local cl, cr, ct, cb = c:GetLeft(), c:GetRight(), c:GetTop(), c:GetBottom()
+    if not (hl and hr and ht and hb and cl and cr and ct and cb) then return end
+    local dx = (cl + cr) / 2 - (hl + hr) / 2
+    local dy = (ct + cb) / 2 - (ht + hb) / 2
+    local side, gap, shift
+    if math.abs(dy) >= math.abs(dx) then
+        if dy >= 0 then
+            side, gap, shift = "TOP", cb - ht, cl - hl
+        else
+            side, gap, shift = "BOTTOM", hb - ct, cl - hl
+        end
+    elseif dx >= 0 then
+        side, gap, shift = "RIGHT", cl - hr, ct - ht
+    else
+        side, gap, shift = "LEFT", hl - cr, ct - ht
+    end
+    N:Set(key .. ".attachSide", side)
+    N:Set(key .. ".attachGap", N.Round(gap))
+    N:Set(key .. ".attachShift", N.Round(shift))
+end
+
+-- Whether the party header still shows the player: the separate player frame takes it out.
+local function partyShowPlayer()
+    return N.db.party.showPlayer and not (N.db.playerFrame and N.db.playerFrame.enabled) and true or false
+end
+N.PartyShowPlayer = partyShowPlayer
 -- Mirror one axis of an anchor point (TOP<->BOTTOM or LEFT<->RIGHT); middle points stay put.
 local function flipCorner(point, a, b)
     if point:find(a) then return (point:gsub(a, b)) end
@@ -169,7 +235,7 @@ end
 local function partyNameFilter()
     if not companionsMoved() or IsInRaid() then return nil end
     local any, names = false, {}
-    if N.db.party.showPlayer then names[#names + 1] = GetUnitName("player", true) end
+    if partyShowPlayer() then names[#names + 1] = GetUnitName("player", true) end
     for i = 1, 4 do
         local u = "party" .. i
         if UnitExists(u) then
@@ -367,7 +433,7 @@ local function customNameList(key)
     local units = {}
     if key == "party" then
         if IsInRaid() then return nil end
-        if N.db.party.showPlayer then units[#units + 1] = "player" end
+        if partyShowPlayer() then units[#units + 1] = "player" end
         for i = 1, 4 do units[#units + 1] = "party" .. i end
     elseif IsInRaid() then
         for i = 1, GetNumGroupMembers() do units[#units + 1] = "raid" .. i end
@@ -432,6 +498,14 @@ function N.RaidHeaders()
 end
 
 local function findOwnerButton(ownerUnit)
+    -- The separate player frame owns the player while it is on (own pet / party targets attach to it).
+    if ownerUnit == "player" then
+        local pp = N.headers.playerFrame
+        if pp and pp:IsShown() and N.db.playerFrame.enabled then
+            local b = pp.buttons and pp.buttons[1]
+            if b and b:IsShown() then return b end
+        end
+    end
     for pass = 1, 2 do
         for _, key in ipairs(OWNER_HEADERS) do
             local h = N.headers[key]
@@ -576,7 +650,9 @@ local function configurePetContainer(container)
         return
     end
     local count, order = 1, container.buttons
-    if key == "npc" then
+    if key == "playerFrame" or key == "targetFrame" then
+        container.buttons[1]:SetShown(cfg.enabled and true or false)
+    elseif key == "npc" then
         local units = {}
         for i = 1, 4 do
             if companionsMoved() and isNpcUnit("party" .. i) then units[#units + 1] = "party" .. i end
@@ -616,20 +692,29 @@ local function configurePetContainer(container)
         if owner then attachTo(container.buttons[1], owner, cfg) end
     end
     container:ClearAllPoints()
-    local host = key == "npc" and cfg.attachEnabled and ((IsInRaid() and N.headers.raid) or N.headers.party or N.headers.raid)
+    local host
+    if key == "playerFrame" then
+        if cfg.attachToGroup ~= false then host = N.headers.party end
+    elseif key == "targetFrame" then
+        if N.TargetAttached() then host = N.headers.playerFrame end
+    elseif key == "npc" and cfg.attachEnabled then
+        host = (IsInRaid() and N.headers.raid) or N.headers.party or N.headers.raid
+    end
     local hosted = not host and hostFor(key, cfg)
     if host then
-        local s = SIDES[cfg.attachSide] or SIDES.RIGHT
-        local gap, shift = cfg.attachGap or 2, cfg.attachShift or 0
+        local side = cfg.attachSide
+        local gap = cfg.attachGap or 2
+        local shift = cfg.attachShift or 0
+        local s = SIDES[side] or SIDES.RIGHT
         local x, y = gap, shift
-        if cfg.attachSide == "LEFT" then x, y = -gap, shift
-        elseif cfg.attachSide == "TOP" then x, y = shift, gap
-        elseif cfg.attachSide == "BOTTOM" then x, y = shift, -gap end
+        if side == "LEFT" then x, y = -gap, shift
+        elseif side == "TOP" then x, y = shift, gap
+        elseif side == "BOTTOM" then x, y = shift, -gap end
         container:SetPoint(s[1], host, s[2], x, y)
     elseif hosted then
         local selfPt, hostPt, x, y = hostPoints(cfg)
         container:SetPoint(selfPt, hosted, hostPt, x, y)
-    else
+    elseif not (key == "targetFrame" and N.TargetMirrored() and placeMirrored(container)) then
         container:SetPoint(cfg.point, UIParent, cfg.point, cfg.x, cfg.y)
     end
     styleChildren(container)
@@ -661,7 +746,7 @@ local function configureInner(header)
     local cfg = N.db[key]
     local group = headerInfo[header] and headerInfo[header].group
     local grid = key == "raid" and RG.Active()
-    if key == "ownPet" or key == "npc" or key == "spotlight" or key == "partyTargets" then
+    if key == "ownPet" or key == "npc" or key == "spotlight" or key == "partyTargets" or key == "playerFrame" or key == "targetFrame" then
         configurePetContainer(header)
         return
     end
@@ -679,7 +764,7 @@ local function configureInner(header)
     applyFlow(header, cfg)
 
     if key == "party" then
-        header:SetAttribute("showPlayer", cfg.showPlayer)
+        header:SetAttribute("showPlayer", partyShowPlayer())
         header:SetAttribute("showParty", true)
         header:SetAttribute("showRaid", false)
         header:SetAttribute("maxColumns", 1)
@@ -854,7 +939,8 @@ local applyVisibility
 
 local function createHeader(key)
     local name = "NucleusHeader" .. (key:gsub("^%l", string.upper))
-    if key == "ownPet" or key == "npc" or key == "spotlight" or key == "partyTargets" then
+    if key == "ownPet" or key == "npc" or key == "spotlight" or key == "partyTargets"
+        or key == "playerFrame" or key == "targetFrame" then
         local c = CreateFrame("Frame", name, UIParent)
         c.groupKey = key
         c:SetMovable(true)
@@ -866,6 +952,8 @@ local function createHeader(key)
             b:SetAttribute("*type1", "target")
             b:SetAttribute("*type2", "togglemenu")
             if key == "ownPet" then b:SetAttribute("unit", "pet") end
+            if key == "playerFrame" then b:SetAttribute("unit", "player") end
+            if key == "targetFrame" then b:SetAttribute("unit", "target") end
             if key == "partyTargets" then b:SetAttribute("unit", TARGET_UNITS[i]) end
             b:Hide()
             c.buttons[i] = b
@@ -884,6 +972,8 @@ local function createHeader(key)
         N.headers[key] = c
         configurePetContainer(c)
         applyVisibility(c)
+        -- A target frame hung on the player frame can only anchor once the player frame exists.
+        if key == "playerFrame" and N.headers.targetFrame then configurePetContainer(N.headers.targetFrame) end
         if key ~= "partyTargets" and N.Layout_MakeAnchor then N.Layout_MakeAnchor(key) end
         C_Timer.After(0, function() if N.ClickCasting then N.ClickCasting.ApplyToAll() end end)
         return c
@@ -924,6 +1014,9 @@ applyVisibility = function(header)
             applyGroupPetsMode()
         elseif N.HeaderKey(header) == "npc" or N.HeaderKey(header) == "spotlight" or N.HeaderKey(header) == "partyTargets" then
             header:Hide()
+        elseif N.HeaderKey(header) == "playerFrame" or N.HeaderKey(header) == "targetFrame" then
+            UnregisterStateDriver(header, "visibility")
+            header:Hide()
         else
             RegisterStateDriver(N.HeaderHolder(header) or header, "visibility", "hide")
         end
@@ -940,6 +1033,25 @@ applyVisibility = function(header)
     elseif key == "npc" or key == "spotlight" then
         header:Show()
         return
+    elseif key == "targetFrame" then
+        -- The target frame shows whenever you have a target, in or out of a group.
+        if not N.db.targetFrame.enabled then
+            UnregisterStateDriver(header, "visibility")
+            header:Hide()
+            return
+        end
+        RegisterStateDriver(header, "visibility", "[@target,exists] show; hide")
+        return
+    elseif key == "playerFrame" then
+        -- In a party (or solo), never in a raid. Attached to the group frames it is also off with them.
+        if not (N.db.playerFrame.enabled and (N.db.party.enabled or not N.PlayerAttached())) then
+            UnregisterStateDriver(header, "visibility")
+            header:Hide()
+            return
+        end
+        local solo = N.db.playerFrame.showSolo and "show" or "hide"
+        RegisterStateDriver(header, "visibility", "[group:raid] hide; [group] show; " .. solo)
+        return
     elseif key == "groupPets" then
         applyGroupPetsMode()
         return
@@ -955,7 +1067,7 @@ applyVisibility = function(header)
 end
 
 function HG.Init()
-    for _, key in ipairs({ "party", "raid", "ownPet", "groupPets", "npc", "partyTargets", "spotlight" }) do
+    for _, key in ipairs({ "party", "raid", "ownPet", "groupPets", "npc", "partyTargets", "spotlight", "playerFrame", "targetFrame" }) do
         if N.db[key].enabled then
             -- A login or /reload in combat: secure headers are only made once the combat is over.
             N.RunWhenSafe(function()
@@ -963,6 +1075,24 @@ function HG.Init()
             end, "create-" .. key)
         end
     end
+
+    -- A mirrored target frame follows the player frame when that one moves (the group grows, a drag, ...).
+    local mirrorWatch, mirrorElapsed, mirrorLeft, mirrorTop = CreateFrame("Frame"), 0, nil, nil
+    mirrorWatch:SetScript("OnUpdate", function(_, elapsed)
+        mirrorElapsed = mirrorElapsed + elapsed
+        if mirrorElapsed < 0.1 then return end
+        mirrorElapsed = 0
+        local target, player = N.headers.targetFrame, N.headers.playerFrame
+        if not (target and player and N.TargetMirrored()) or InCombatLockdown() then
+            mirrorLeft, mirrorTop = nil, nil
+            return
+        end
+        local left, top = player:GetLeft(), player:GetTop()
+        if left and top and (left ~= mirrorLeft or top ~= mirrorTop) then
+            mirrorLeft, mirrorTop = left, top
+            placeMirrored(target)
+        end
+    end)
 
     local rosterFrame = CreateFrame("Frame")
     rosterFrame:RegisterEvent("GROUP_ROSTER_UPDATE")
@@ -1047,6 +1177,43 @@ N:On("NUCLEUS_SETTING_CHANGED", function(_, section, path)
 
     if section == "npc" and N.headers.party then
         N.RunWhenSafe(function() configure(N.headers.party) end, "configure-party-npc")
+    end
+
+    -- The target frame hung on the player frame follows when the player frame is switched on or off.
+    if section == "playerFrame" and path == "playerFrame.enabled" and N.headers.targetFrame then
+        N.RunWhenSafe(function() configure(N.headers.targetFrame) end, "configure-target-host")
+    end
+
+    -- Switching the player frame between the group frames and the screen changes its visibility rule and anchor.
+    if section == "playerFrame" and path == "playerFrame.attachToGroup" and N.headers.playerFrame then
+        N.RunWhenSafe(function()
+            applyVisibility(N.headers.playerFrame)
+            configure(N.headers.playerFrame)
+        end, "player-attach-mode")
+    end
+
+    -- The separate player frame takes the player out of the party header (and back in when switched off).
+    if section == "playerFrame" and path == "playerFrame.enabled" and N.headers.party then
+        N.RunWhenSafe(function() configure(N.headers.party) end, "configure-party-player")
+    end
+    -- Without the party frames the player frame has nothing to hang on and stays hidden.
+    if section == "party" and path == "party.enabled" then
+        if N.headers.playerFrame then
+            N.RunWhenSafe(function()
+                applyVisibility(N.headers.playerFrame)
+                configure(N.headers.playerFrame)
+            end, "configure-player-party")
+        end
+    end
+
+    -- Profile auto-switch hide / unhide rides on the showSolo events: the player / target frames follow.
+    if (section == "party" or section == "raid") and path and path:find("%.showSolo$") then
+        if N.headers.playerFrame then
+            N.RunWhenSafe(function() applyVisibility(N.headers.playerFrame) end, "player-visibility")
+        end
+        if N.headers.targetFrame then
+            N.RunWhenSafe(function() applyVisibility(N.headers.targetFrame) end, "target-visibility")
+        end
     end
 
     if not N.headers[section] and N.db[section].enabled then

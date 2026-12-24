@@ -340,7 +340,7 @@ N.Defaults = {
             ["party.appearance"] = true, ["party.indicators"] = true, ["party.auras"] = true, ["party.custom"] = true,
             ["raid.size"] = false, ["raid.layout"] = false, ["raid.position"] = false,
             ["raid.appearance"] = true, ["raid.indicators"] = true, ["raid.auras"] = true, ["raid.custom"] = true,
-            ownPet = false, groupPets = false, npc = false, partyTargets = false, spotlight = false, tooltip = false,
+            ownPet = false, groupPets = false, npc = false, partyTargets = false, spotlight = false, playerFrame = false, targetFrame = false, tooltip = false,
             clickCasting = false, targetedSpellBars = false, actions = false, auraSounds = false, tools = false, ping = false,
         },
     },
@@ -351,7 +351,7 @@ N.Defaults = {
     -- Test Mode: indicators and aura rows hidden on the test frames (the settings button next to the menu)
     testHidden = { _list = true },
     -- Test Mode: sections previewed besides the one being edited (the menu next to the button)
-    testSections = { party = false, raid = false, ownPet = false, groupPets = false, npc = false, spotlight = false },
+    testSections = { party = false, raid = false, ownPet = false, groupPets = false, npc = false, spotlight = false, playerFrame = false, targetFrame = false },
 
     locale = "auto", -- "auto" follows the game client
     locked = true,
@@ -413,6 +413,31 @@ N.Defaults = {
 
     party = groupDefaults({
         spacing = 3,
+        indicators = { powerBar = { enabled = true } },
+    }),
+
+    -- Own frame in the party: a separate player frame hanging on the group frames (above / below by default).
+    -- While it is on, the player is taken out of the party header; everything else stays as it is.
+    playerFrame = groupDefaults({
+        enabled = false,
+        showSolo = true,
+        -- Position relative to the group frames (true) or the screen (false: point / x / y).
+        attachToGroup = true,
+        attachSide = "TOP", attachGap = 3, attachShift = 0,
+        indicators = { powerBar = { enabled = true } },
+    }),
+
+    -- Own target frame: the same structure as the player frame, with its own size, look, indicators and auras.
+    -- It shows whenever you have a target.
+    targetFrame = groupDefaults({
+        enabled = false,
+        syncPlayer = false, -- size, look, indicators and auras follow the Player frame (not the position)
+        -- Position relative to the screen (point / x / y) or, when true, hung on the Player frame.
+        attachToPlayer = false,
+        attachSide = "BOTTOM", attachGap = 3, attachShift = 0,
+        -- On the screen: take the Player frame's position, flipped left to right (X axis).
+        mirrorPlayer = false,
+        x = 300, y = -240,
         indicators = { powerBar = { enabled = true } },
     }),
 
@@ -616,7 +641,7 @@ N.Defaults = {
 -- The spell lists, raid buffs, potions and the class-only icon come from Core/Classic.lua.
 do
     local C = N.Classic
-    for _, key in ipairs({ "party", "raid", "ownPet", "groupPets", "npc", "partyTargets", "spotlight" }) do
+    for _, key in ipairs({ "party", "raid", "ownPet", "groupPets", "npc", "partyTargets", "spotlight", "playerFrame", "targetFrame" }) do
         local g = N.Defaults[key]
         g.auras.defensives.list = C.LIST.defensives
         g.auras.externals.list = C.LIST.externals
