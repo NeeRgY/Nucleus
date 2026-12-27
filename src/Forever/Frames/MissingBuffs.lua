@@ -167,6 +167,12 @@ local function isOwnFrame(b)
     return (not IsSecret(same)) and same == true
 end
 
+-- Raid buffs do not work on pets.
+local function isPetFrame(b)
+    if b._mock then return b.groupKey == "ownPet" or b.groupKey == "groupPets" end
+    return b.unit ~= nil and b.unit:find("pet", 1, true) ~= nil
+end
+
 -- "Show for": all frames, only the player's own frame or only the other players.
 local function allowedFor(b, o)
     local showFor = o.showFor or "all"
@@ -205,7 +211,7 @@ local function refresh(b)
         local o = N.db and N.db[b.groupKey] and N.db[b.groupKey].indicators.missingBuffs
         local missing, soon
         local u = b.unit
-        if o and o.enabled and allowedFor(b, o) and u and UnitExists(u) and not (o.hideInCombat and N.InCombat()) then
+        if o and o.enabled and not isPetFrame(b) and allowedFor(b, o) and u and UnitExists(u) and not (o.hideInCombat and N.InCombat()) then
             local connected, dead = UnitIsConnected(u), UnitIsDeadOrGhost(u)
             -- Out of sight: the client has no aura data for that member, so nothing is shown.
             local visible = UnitIsVisible(u)
@@ -236,6 +242,26 @@ function Indicators.MissingFor(unit, buffs, trackAll)
         return nil
     end
     return scan(unit, { buffs = buffs, trackAll = trackAll })
+end
+
+-- Single target ranks only, for blessings the one cast last.
+function Indicators.ClickSpell(buff, buffs)
+    local K = N.Tools and N.Tools.Kit
+    if not K then return end
+    local lines = {}
+    if buff.key == "blessing" then
+        -- Reversed, so Might is the fallback.
+        for i = #BLESSINGS, 1, -1 do
+            local sub = BLESSINGS[i]
+            if not buffs or buffs[sub.key] ~= false then
+                lines[#lines + 1] = sub.cast
+                K.rememberCasts(sub.cast)
+            end
+        end
+    else
+        lines[1] = buff.cast
+    end
+    return K.pickSpell(lines)
 end
 
 function Indicators.BuffLabel(buff)
@@ -322,7 +348,7 @@ Indicators.Register("missingBuffs", {
             soon = b._mbSoon or {}
         end
 
-        if b._mock and not allowedFor(b, o) then keys = {} end
+        if b._mock and (isPetFrame(b) or not allowedFor(b, o)) then keys = {} end
 
         local byKey = {}
         for _, buff in ipairs(BUFFS) do byKey[buff.key] = buff end

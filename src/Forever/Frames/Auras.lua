@@ -1062,6 +1062,8 @@ local function debuffGroupsRaw(cfg, exclude)
         end
         return { { key = "deb_all", filter = table.concat(tokens, "|"), candidate = cand(extra), max = cfg.max } }
     end
+    -- Cast by NPC: the non-player group already holds every debuff of the row.
+    if debuffCastBy(cfg) == "npc" and active[1].key == "nonplayer" then active = { active[1] } end
     local groups, negTokens, negCand = {}, {}, nil
     for _, cl in ipairs(active) do
         local extra = copy(negCand)
@@ -1072,7 +1074,8 @@ local function debuffGroupsRaw(cfg, exclude)
             negTokens[#negTokens + 1] = "!" .. cl.token
         else
             for k, v in pairs(cl.cand) do extra[k] = v end
-            groups[#groups + 1] = { key = "deb_" .. cl.key, filter = "HARMFUL", candidate = cand(extra), max = cfg.max }
+            local filter = table.concat({ "HARMFUL", unpack(negTokens) }, "|")
+            groups[#groups + 1] = { key = "deb_" .. cl.key, filter = filter, candidate = cand(extra), max = cfg.max }
             negCand = negCand or {}
             if cl.cand.includeDispelTypes then negCand.excludeDispelTypes = cl.cand.includeDispelTypes
             else

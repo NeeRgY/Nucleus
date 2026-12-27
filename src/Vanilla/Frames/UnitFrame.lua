@@ -509,7 +509,7 @@ end
 
 
 -- The gradient does arithmetic only on N.HealthFraction (nil when unknown).
-local function healthColor(b, appearance)
+local function baseHealthColor(b, appearance)
     if b.dead and appearance.deadColorEnabled then
         local d = appearance.deadColor
         if d then return d[1], d[2], d[3] end
@@ -533,6 +533,20 @@ local function healthColor(b, appearance)
         end
     end
     return N.ClassRGB(b.class)
+end
+
+local function healthColor(b, appearance)
+    local full = appearance.fullColorEnabled and appearance.fullColor
+    if not full or b.dead or b.connected == false then return baseHealthColor(b, appearance) end
+    local frac = b.unit and N.HealthFraction(b.unit)
+    if not frac and not AnySecret(b.hp, b.hpMax) and b.hpMax and b.hpMax > 0 then
+        frac = b.hp / b.hpMax
+    end
+    if frac then
+        if frac >= 1 then return full[1], full[2], full[3] end
+        return baseHealthColor(b, appearance)
+    end
+    return baseHealthColor(b, appearance)
 end
 
 local function textRGB(b, o, fallback)
@@ -808,7 +822,7 @@ local function render(b)
         end
         b.nameText:SetText(shown)
         setNameFont(b, ind.name, shown)
-        if (not b.connected) or b.dead then
+        if (not b.connected) or (b.dead and not ind.name.keepColorDead) then
             b.nameText:SetTextColor(M.color.textDim[1], M.color.textDim[2], M.color.textDim[3])
         else
             b.nameText:SetTextColor(textRGB(b, ind.name, { 0.92, 0.92, 0.94 }))
@@ -1008,7 +1022,7 @@ local function updateRange(b)
         end
     end
     -- UnitInRange skips the own pet: the follow distance (about 28 yards) stands in.
-    if b.unit == "pet" and inRange == nil then
+    if b.unit == "pet" and inRange == nil and not InCombatLockdown() then
         local ok, near = pcall(CheckInteractDistance, "pet", 4)
         if ok and type(near) == "boolean" then inRange = near end
     end

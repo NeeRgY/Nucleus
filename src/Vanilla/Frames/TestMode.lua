@@ -318,8 +318,13 @@ local function testOrder(key, n)
     end
     local groupBy = isRaid and cfg.groupBy or nil
     local byName = isRaid and cfg.sortMethod == "NAME" and #pins == 0
+    -- On the group grid the role order applies inside each group.
+    local grid = isRaid and N.RaidGrid and N.RaidGrid.Active()
     local function primary(i)
-        if custom then return rank[roleOf(i, key)] or 4 end
+        if custom then
+            local r = rank[roleOf(i, key)] or 4
+            return grid and r + math.floor((i - 1) / 5) * 10 or r
+        end
         if groupBy == "GROUP" then return math.floor((i - 1) / 5) end
         if groupBy == "CLASS" then return classOf(i) end
         if groupBy == "ROLE" then return ROLE_RANK[roleOf(i, key)] or 4 end

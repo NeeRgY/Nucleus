@@ -3,6 +3,20 @@ local N = ns.N
 
 N.Changelog = {
     {
+        version = "2.0.2",
+        date = "2026-12-27",
+        notes = {
+            "## New",
+            { text = "New option Own color at full health for the health bar: full players get their own color and switch back to the normal color as soon as they take damage.", go = { tab = "appearance", card = "Health Bar Color" } },
+            { text = "New option Keep the name color when dead for the Name indicator, for example to see the class of a dead player and decide whom to resurrect first.", go = { tab = "indicators", sub = "name" } },
+            "Hunters: the own pet frame now shows the happiness of the pet (Indicators > Pet Happiness, on by default). The setting is only visible while you play a Hunter.",
+            "## Fixes",
+            "Test mode: with Custom sorting and Groups per row, the preview now sorts every raid group on its own, like in a real raid.",
+            "Your own pet frame no longer causes a blocked action error or fades out when combat starts. Its range is now only checked out of combat.",
+            "Added the missing translations, for example Eating, the Help / FAQ, Private Marker and the Duration filter.",
+        },
+    },
+    {
         version = "2.0.1",
         date = "2026-12-21",
         notes = {

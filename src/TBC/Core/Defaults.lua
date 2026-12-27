@@ -67,6 +67,8 @@ local function groupDefaults(overrides)
             barOpacity = 1,                  -- the filled part of the health and power bars
             backgroundOpacity = 1,           -- empty part of the bars and the frame background
             deadColorEnabled = false,        -- dead / ghost units get deadColor on the health bar
+            fullColorEnabled = false,
+            fullColor = { 0.20, 0.75, 0.30 },
             deadColor = { 0.30, 0.30, 0.30 },
             deadText = true,                 -- gray "Dead" in the middle of a dead unit's frame
             targetBorder = { color = { 0.42, 0.70, 1.00 }, thickness = 1, enabled = true, opacity = 1 },
@@ -126,6 +128,7 @@ local function groupDefaults(overrides)
             readyCheck = { enabled = true,  position = "center", size = 16, x = 0, y = 0 },
             raidMarker    = { enabled = true,  position = "top", size = 14, x = 0,  y = 0 },
             -- Private marker: the keys and mouse button of the click that sets it.
+            petHappiness  = { enabled = false, position = "topleft", size = 14, x = 0, y = 0 },
             privateMarker = { enabled = false, position = "right", size = 14, x = 0, y = 0,
                               modifier = "alt-ctrl", button = "RightButton" },
             -- Status Icon: `show` = kinds that may appear (Indicators.statusIconKinds).
@@ -529,5 +532,6 @@ do
         N.Defaults.tools.buffTracker.buffs = N.DeepCopy(mb.buffs)
         g.indicators.classSpec.mode = "class" -- one specialization per class
     end
+    N.Defaults.ownPet.indicators.petHappiness.enabled = true
     N.Defaults.actions.list = C.ACTIONS
 end

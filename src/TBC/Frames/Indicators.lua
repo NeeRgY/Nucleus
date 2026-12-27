@@ -220,6 +220,47 @@ Indicators.builtins = {
     { name = "threatIcon", label = "Threat Icon", icon = true, iconPosition = true, threat = true },
 }
 
+if select(2, UnitClass("player")) == "HUNTER" then
+    local ATLAS = { "UI-PetMad", "UI-PetNeutral", "UI-PetHappiness" }
+    local LEFT = { 0.375, 0.1875, 0 }
+
+    for i, meta in ipairs(Indicators.builtins) do
+        if meta.name == "privateMarker" then
+            table.insert(Indicators.builtins, i + 1,
+                { name = "petHappiness", label = "Pet Happiness", icon = true, iconPosition = true, note = "PETHAPPY_NOTE" })
+            break
+        end
+    end
+
+    Indicators.Register("petHappiness", {
+        anchor = "TOPLEFT",
+        events = { "UNIT_HAPPINESS" },
+        enabled = function(b) return b.groupKey == "ownPet" end,
+        create = function(b)
+            local t = (b.overlay or b):CreateTexture(nil, "OVERLAY", nil, 4)
+            t:Hide()
+            return t
+        end,
+        update = function(b, icon)
+            local mood
+            if b._mock then
+                mood = 3
+            else
+                local get = (C_PetInfo and C_PetInfo.GetPetHappiness) or _G.GetPetHappiness
+                if get and b.unit == "pet" then mood = get() end
+            end
+            if IsSecret(mood) or not ATLAS[mood] then icon:Hide() return end
+            if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(ATLAS[mood]) then
+                icon:SetAtlas(ATLAS[mood])
+            else
+                icon:SetTexture("Interface\\PetPaperDollFrame\\UI-PetHappiness")
+                icon:SetTexCoord(LEFT[mood], LEFT[mood] + 0.1875, 0, 0.359375)
+            end
+            icon:Show()
+        end,
+    })
+end
+
 local function corner(button, point, size)
     local t = (button.overlay or button):CreateTexture(nil, "OVERLAY")
     t:SetSize(size, size)

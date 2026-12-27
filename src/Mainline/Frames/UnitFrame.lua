@@ -734,7 +734,7 @@ local function healthGradientCurve()
     return gradientCurve or nil
 end
 
-local function healthColor(b, appearance)
+local function baseHealthColor(b, appearance)
     if b.dead and appearance.deadColorEnabled then
         local d = appearance.deadColor
         if d then return d[1], d[2], d[3] end
@@ -767,6 +767,52 @@ local function healthColor(b, appearance)
         end
     end
     return N.ClassRGB(b.class)
+end
+
+-- Hidden health: the game evaluates a curve.
+local fullColorCurves = {}
+local function fullColorCurve(b, appearance, full)
+    if not (C_CurveUtil and C_CurveUtil.CreateColorCurve and CreateColor) then return end
+    local points
+    if appearance.healthColorMode == "gradient" then
+        points = { { 0, 1, 0, 0 }, { 0.5, 1, 1, 0 }, { 0.999, 0, 1, 0 } }
+    else
+        local r, g, bl = baseHealthColor(b, appearance)
+        if AnySecret(r, g, bl) then return end
+        points = { { 0, r, g, bl }, { 0.999, r, g, bl } }
+    end
+    local p = points[1]
+    local key = table.concat({ appearance.healthColorMode or "", p[2], p[3], p[4], full[1], full[2], full[3] }, "|")
+    local curve = fullColorCurves[key]
+    if not curve then
+        curve = C_CurveUtil.CreateColorCurve()
+        for _, pt in ipairs(points) do curve:AddPoint(pt[1], CreateColor(pt[2], pt[3], pt[4], 1)) end
+        curve:AddPoint(1, CreateColor(full[1], full[2], full[3], 1))
+        fullColorCurves[key] = curve
+    end
+    return curve
+end
+
+local function healthColor(b, appearance)
+    local full = appearance.fullColorEnabled and appearance.fullColor
+    if not full or b.dead or b.connected == false then return baseHealthColor(b, appearance) end
+    local frac = b.unit and N.HealthFraction(b.unit)
+    if not frac and not AnySecret(b.hp, b.hpMax) and b.hpMax and b.hpMax > 0 then
+        frac = b.hp / b.hpMax
+    end
+    if frac then
+        if frac >= 1 then return full[1], full[2], full[3] end
+        return baseHealthColor(b, appearance)
+    end
+    local curve = fullColorCurve(b, appearance, full)
+    if curve and b.unit and b.healCalc and _G.UnitGetDetailedHealPrediction then
+        local ok, r, g, bl = pcall(function()
+            UnitGetDetailedHealPrediction(b.unit, nil, b.healCalc)
+            return b.healCalc:EvaluateCurrentHealthPercent(curve):GetRGB()
+        end)
+        if ok and r ~= nil then return r, g, bl end
+    end
+    return baseHealthColor(b, appearance)
 end
 
 local function textRGB(b, o, fallback)
@@ -1186,7 +1232,7 @@ local function render(b)
         end
         b.nameText:SetText(shown)
         setNameFont(b, ind.name, shown)
-        if (not b.connected) or b.dead then
+        if (not b.connected) or (b.dead and not ind.name.keepColorDead) then
             b.nameText:SetTextColor(M.color.textDim[1], M.color.textDim[2], M.color.textDim[3])
         else
             b.nameText:SetTextColor(textRGB(b, ind.name, { 0.92, 0.92, 0.94 }))
@@ -1446,7 +1492,7 @@ local function updateRange(b)
         end
     end
     -- UnitInRange skips the own pet: the follow distance (about 28 yards) stands in.
-    if b.unit == "pet" and inRange == nil then
+    if b.unit == "pet" and inRange == nil and not InCombatLockdown() then
         local ok, near = pcall(CheckInteractDistance, "pet", 4)
         if ok and type(near) == "boolean" then inRange = near end
     end

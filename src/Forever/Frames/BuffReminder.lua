@@ -7,7 +7,7 @@ local T = N.Tools
 local K = T and T.Kit
 if not K then return end
 
--- Buff Reminder (WoW Forever): icons for your own missing buffs, display only. Read out of combat, hidden in combat and in PvP.
+-- Buff Reminder: your own missing buffs, click to cast. Hidden in combat and PvP.
 
 local KEY = "buffReminder"
 local WELL_FED, CAMP, BAG_BUFF, BAG_ITEM, BAG_ASLEEP, TREASURE = 19705, 1229741, 429959, 211527, 1331671, 2481
@@ -81,6 +81,13 @@ local FISHING_POLE = 20
 local _, playerClass = UnitClass("player")
 
 local function cfg() return K.cfg(KEY) end
+
+for _, list in pairs(CLASS_BUFFS) do
+    for _, buff in ipairs(list) do
+        for _, line in ipairs(buff.lines) do K.rememberCasts(line) end
+    end
+end
+for _, line in ipairs(MAGE_ARMORS) do K.rememberCasts(line) end
 
 local function known(id)
     local C = C_SpellBook
@@ -234,6 +241,26 @@ local function weaponKind(slot)
     return BLADED[subID] and "BLADED" or BLUNT[subID] and "BLUNT" or "OTHER"
 end
 
+local function spellAction(id, unit)
+    if not id then return end
+    return { type = "spell", value = id, unit = unit, name = spellName(id) }
+end
+
+-- Imbue spells go on the main hand only; items are used on the slot.
+local function weaponAction(buff, slot)
+    if buff.spells then
+        if slot ~= 16 then return end
+        return spellAction(K.pickSpell({ buff.spells }))
+    end
+    for i = #buff.items, 1, -1 do
+        local id = buff.items[i]
+        if itemCount(id) > 0 then
+            local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+            return { type = "macro", value = "/use item:" .. id .. "\n/use " .. slot, name = name }
+        end
+    end
+end
+
 -- Icon of a weapon buff the player has at hand (a known imbue or an item in the bags), else nil.
 local function buffIcon(buff)
     if buff.spells then
@@ -316,7 +343,11 @@ local function collect(c, where)
                         if r.timer ~= false then entry.expireAt = e end
                     end
                 end
-                if entry then add(entry) end
+                if entry then
+                    local bag = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(BAG_ITEM)
+                    entry.action = { type = "item", value = "item:" .. BAG_ITEM, name = bag or L["Sleeping Bag"] }
+                    add(entry)
+                end
             end
         end
     end
@@ -352,14 +383,15 @@ local function collect(c, where)
 
     r = rem.treasure
     if r and r.enabled and allowed(r, c, where) and known(TREASURE) and trackingActive(TREASURE) == false then
-        add({ tex = texture(TREASURE), label = spellName(TREASURE) or L["Find Treasure"] })
+        add({ tex = texture(TREASURE), label = spellName(TREASURE) or L["Find Treasure"], action = spellAction(TREASURE) })
     end
 
     r = rem.mageArmor
     if r and r.enabled and allowed(r, c, where) and playerClass == "MAGE" then
         local all = flatten(MAGE_ARMORS)
         if anyKnown(all) and anyUp(all) == false then
-            add({ tex = bestIcon(MAGE_ARMORS), label = L["Mage armors"] })
+            local id = K.pickSpell(MAGE_ARMORS)
+            add({ tex = id and texture(id) or bestIcon(MAGE_ARMORS), label = L["Mage armors"], action = spellAction(id, "player") })
         end
     end
 
@@ -371,7 +403,10 @@ local function collect(c, where)
             if on then
                 local ids = flatten(buff.lines)
                 if anyKnown(ids) and anyUp(ids) == false then
-                    add({ tex = bestIcon(buff.lines), label = buff.label and L[buff.label] or spellName(buff.lines[1][1]) or buff.key })
+                    local id = K.pickSpell(buff.lines)
+                    add({ tex = id and texture(id) or bestIcon(buff.lines),
+                        label = buff.label and L[buff.label] or spellName(buff.lines[1][1]) or buff.key,
+                        action = spellAction(id, "player") })
                 end
             end
         end
@@ -397,6 +432,7 @@ local function collect(c, where)
                         if buff and (not part.left or (warn > 0 and part.left <= warn)) then
                             add({
                                 tex = icon, dim = standIn, label = hand.label .. ": " .. buffName(buff),
+                                action = not standIn and weaponAction(buff, hand.slot) or nil,
                                 expireAt = (part.left and r.timer ~= false) and (now + part.left) or nil,
                             })
                         end
@@ -507,6 +543,7 @@ local function icon(i)
         if not self.label then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(self.label)
+        K.castLine(self.action)
         GameTooltip:Show()
     end)
     ic:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -585,7 +622,7 @@ local function tickTimers(_, elapsed)
     if again then T.BuffReminderUpdate() end
 end
 
-local function update()
+local function draw()
     if not host then return end
     local c = cfg()
     if not c then return end
@@ -628,7 +665,7 @@ local function update()
     local timed = false
     for i, e in ipairs(entries) do
         local ic = icon(i)
-        ic.label, ic.expireAt = e.label, e.expireAt
+        ic.label, ic.expireAt, ic.action = e.label, e.expireAt, e.action
         ic:SetSize(size, size)
         ic:ClearAllPoints()
         local off = (i - 1) * (size + spacing)
@@ -651,6 +688,11 @@ local function update()
     local total = #entries * size + (#entries - 1) * spacing
     if vertical then host:SetSize(size, total) else host:SetSize(total, size) end
     K.setVisible(host, true, c.fadeOut)
+end
+
+local function update()
+    draw()
+    if host then K.syncCasts(host, icons) end
 end
 
 -- Events only mark the tool dirty, the work happens once a moment later.

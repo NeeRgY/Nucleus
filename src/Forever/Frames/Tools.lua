@@ -165,7 +165,122 @@ local function applyLook(host, c)
 end
 
 -- What the Buff Reminder (BuffReminder.lua) uses of the tool frames.
-T.Kit = { cfg = cfg, unlocked = unlocked, makeHost = makeHost, applyLook = applyLook, setVisible = setVisible, loadPosition = loadPosition }
+-- Not anchored to the icons, or the tools turn protected.
+local castHolder
+local castButtons = {}
+local GROUP_CASTS = {}
+for _, id in ipairs({ 21562, 21564, 27681, 27683, 39374, 23028, 21849, 21850, 25782, 25916, 25894, 25918, 25898, 25895, 25890 }) do
+    GROUP_CASTS[id] = true
+end
+
+local function knows(id)
+    local C = C_SpellBook
+    if C and C.IsSpellKnown then
+        local ok, v = pcall(C.IsSpellKnown, id)
+        if ok and v then return true end
+    end
+    if _G.IsPlayerSpell then
+        local ok, v = pcall(IsPlayerSpell, id)
+        if ok and v then return true end
+    end
+    return false
+end
+
+-- Ranks weakest first. The line cast last wins, group versions are skipped.
+local function pickSpell(lines)
+    local c = cfg("buffReminder")
+    local last = c and c.lastCast or {}
+    local best, bestAt
+    for _, line in ipairs(lines) do
+        local top, at
+        for _, id in ipairs(line) do
+            if not GROUP_CASTS[id] and knows(id) then
+                top = id
+                if last[id] and (not at or last[id] > at) then at = last[id] end
+            end
+        end
+        if top and (not best or (at or 0) >= (bestAt or 0)) then best, bestAt = top, at end
+    end
+    return best
+end
+
+local castIds
+local function rememberCasts(ids)
+    castIds = castIds or {}
+    for _, id in ipairs(ids) do castIds[id] = true end
+end
+
+local castWatch = CreateFrame("Frame")
+castWatch:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+castWatch:SetScript("OnEvent", function(_, _, _, _, id)
+    if not castIds or not id or IsSecret(id) or not castIds[id] then return end
+    local c = cfg("buffReminder")
+    if not c then return end
+    c.lastCast = c.lastCast or {}
+    c.lastCast[id] = time()
+end)
+
+local function castButton(host, i)
+    if not castHolder then
+        castHolder = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+        castHolder:SetAllPoints(UIParent)
+        RegisterStateDriver(castHolder, "visibility", "[combat] hide; show")
+    end
+    local list = castButtons[host]
+    if not list then list = {}; castButtons[host] = list end
+    local b = list[i]
+    if b then return b end
+    b = CreateFrame("Button", nil, castHolder, "SecureActionButtonTemplate")
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetAttribute("useOnKeyDown", false)
+    b:SetScript("OnEnter", function(self)
+        local ic = self.icon
+        local enter = ic and ic:GetScript("OnEnter")
+        if enter then enter(ic) end
+    end)
+    b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    b:HookScript("PostClick", function(self, button, down)
+        if button == "RightButton" and not down and self.rightClick then self.rightClick() end
+    end)
+    list[i] = b
+    return b
+end
+
+local function syncCasts(host, icons, rightClick)
+    if InCombatLockdown() then return end
+    local list = castButtons[host]
+    for i = 1, math.max(#icons, list and #list or 0) do
+        local ic = icons[i]
+        local a = ic and ic.action
+        local show = a and ic:IsShown() and host:IsShown() and not unlocked() and ic:GetLeft()
+        if show then
+            local b = castButton(host, i)
+            local ratio = ic:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", ic:GetLeft() * ratio, ic:GetBottom() * ratio)
+            b:SetSize(ic:GetWidth() * ratio, ic:GetHeight() * ratio)
+            b:SetFrameStrata(host:GetFrameStrata())
+            b:SetFrameLevel(ic:GetFrameLevel() + 10)
+            b.icon, b.rightClick = ic, rightClick
+            b:SetAttribute("type1", a.type)
+            b:SetAttribute("spell1", a.type == "spell" and a.value or nil)
+            b:SetAttribute("item1", a.type == "item" and a.value or nil)
+            b:SetAttribute("macrotext1", a.type == "macro" and a.value or nil)
+            b:SetAttribute("unit1", a.unit)
+            b:Show()
+        elseif list and list[i] then
+            list[i]:Hide()
+        end
+    end
+end
+
+local function castLine(a)
+    if not a or not a.name then return end
+    GameTooltip:AddLine(L["TOOL_CLICK_CAST"]:format(a.name), 0.55, 0.65, 0.80)
+end
+
+T.Kit = { cfg = cfg, unlocked = unlocked, makeHost = makeHost, applyLook = applyLook, setVisible = setVisible, loadPosition = loadPosition,
+    pickSpell = pickSpell, rememberCasts = rememberCasts, syncCasts = syncCasts, castLine = castLine }
 
 local rp
 local pullEnd, pullTotal, finishUntil
@@ -541,7 +656,7 @@ local function btScan(c)
         for _, key in ipairs(missing) do
             local list = btMissing[key]
             if not list then list = {}; btMissing[key] = list end
-            list[#list + 1] = { name = name, class = class }
+            list[#list + 1] = { name = name, class = class, unit = unit }
         end
     end
     if IsInRaid() then
@@ -632,6 +747,22 @@ function T.AnnounceBuffs()
     end
 end
 
+local function btAction(c, buff, list)
+    local MB = N.Indicators
+    local id = MB.ClickSpell and MB.ClickSpell(buff, c.buffs)
+    if not id then return end
+    for _, e in ipairs(list) do
+        if e.unit then
+            local inRange, checked = UnitInRange(e.unit)
+            local far = not IsSecret(inRange) and not IsSecret(checked) and checked and not inRange
+            if not far then
+                local spell = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+                return { type = "spell", value = id, unit = e.unit, name = spell and (spell .. " > " .. e.name) }
+            end
+        end
+    end
+end
+
 local function btIcon(i)
     local ic = bt.icons[i]
     if ic then return ic end
@@ -659,6 +790,7 @@ local function btIcon(i)
             end
         end
         GameTooltip:AddLine(" ")
+        castLine(self.action)
         GameTooltip:AddLine(L["BUFFTRACKER_CLICK"], 0.55, 0.65, 0.80)
         GameTooltip:Show()
     end)
@@ -742,7 +874,7 @@ local function layoutBuffTracker()
     applyLook(bt, c)
 end
 
-updateBuffTracker = function()
+local function drawBuffTracker()
     if not bt then return end
     local c = cfg("buffTracker")
     if not c then return end
@@ -797,6 +929,7 @@ updateBuffTracker = function()
     for i, item in ipairs(shown) do
         local ic = btIcon(i)
         ic.buff, ic.names = item.buff, item.names
+        ic.action = not (combat or moving or item.idle) and btAction(c, item.buff, item.names) or nil
         ic:SetSize(size, size)
         ic:ClearAllPoints()
         local off = (i - 1) * (size + spacing)
@@ -817,6 +950,11 @@ updateBuffTracker = function()
     local total = #shown * size + (#shown - 1) * spacing
     if vertical then bt:SetSize(size, total) else bt:SetSize(total, size) end
     setVisible(bt, true, c.fadeOut)
+end
+
+updateBuffTracker = function()
+    drawBuffTracker()
+    if bt then syncCasts(bt, bt.icons, T.AnnounceBuffs) end
 end
 
 function T.Refresh()

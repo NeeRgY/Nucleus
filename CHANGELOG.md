@@ -1,5 +1,22 @@
 # Nucleus Changelog
 
+## 2.0.2 (2026-12-27)
+
+### New
+
+- Buff Tracker and Buff Reminder (Forever): click an icon to cast the buff or use the item. Works out of combat, only for spells and items you have.
+- New option Own color at full health for the health bar: full players get their own color and switch back to the normal color as soon as they take damage.
+- New option Keep the name color when dead for the Name indicator, for example to see the class of a dead player and decide whom to resurrect first.
+- Hunters (Forever, Classic and TBC): the own pet frame now shows the happiness of the pet (Indicators > Pet Happiness, on by default). The setting is only visible while you play a Hunter.
+
+### Fixes
+
+- Debuffs are no longer shown twice when several filters are ticked with match any (Retail and Forever).
+- Test mode: with Custom sorting and Groups per row, the preview now sorts every raid group on its own, like in a real raid.
+- Missing Buffs is no longer shown on pets (Forever), since raid buffs do not work on them there.
+- Your own pet frame no longer causes a blocked action error or fades out when combat starts. Its range is now only checked out of combat.
+- Added the missing translations, for example Eating, the Help / FAQ, Private Marker and the Duration filter.
+
 ## 2.0.1 (2026-12-21)
 
 ### Performance

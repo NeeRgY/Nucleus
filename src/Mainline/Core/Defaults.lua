@@ -79,6 +79,8 @@ local function groupDefaults(overrides)
             barOpacity = 1,                  -- the filled part of the health and power bars
             backgroundOpacity = 1,           -- empty part of the bars and the frame background
             deadColorEnabled = false,        -- dead / ghost units get deadColor on the health bar
+            fullColorEnabled = false,
+            fullColor = { 0.20, 0.75, 0.30 },
             deadColor = { 0.30, 0.30, 0.30 },
             deadText = true,                 -- gray "Dead" in the middle of a dead unit's frame
             -- Shield / heal-absorb / heal-prediction overlays (Appearance > Shield).

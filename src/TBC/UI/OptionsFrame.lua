@@ -989,6 +989,12 @@ local function BuildColor(p, key)
     col:AddRow(N.MakeColorPicker(col, L["Custom color"],
         function() return a.healthCustomColor end,
         function(v) N:Set(key .. ".appearance.healthCustomColor", v) end))
+    col:AddRow(N.MakeCheckbox(col, L["Own color at full health"],
+        function() return a.fullColorEnabled end,
+        function(v) N:Set(key .. ".appearance.fullColorEnabled", v and true or false) end))
+    col:AddRow(N.MakeColorPicker(col, L["Full health color"],
+        function() return a.fullColor end,
+        function(v) N:Set(key .. ".appearance.fullColor", v) end))
     col:AddRow(N.MakeColorPicker(col, L["Health loss color"],
         function() return a.healthLossColor end,
         function(v) N:Set(key .. ".appearance.healthLossColor", v) end))
@@ -1624,6 +1630,17 @@ local function BuildIndicator(p, key, meta)
         c:AddRow(N.MakeSlider(c, L["Y offset"], -40, 40, 1,
             function() return o.y end, function(v) N:Set(pth("y"), N.Round(v)) end))
     else
+        if meta.note then
+            local row = CreateFrame("Frame", nil, c)
+            local text = N.FontString(row, 11)
+            text:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+            text:SetWidth(c:GetWidth() - 2 * N.CARD_PAD)
+            text:SetJustifyH("LEFT")
+            text:SetTextColor(uc(M.color.textDim))
+            text:SetText(L[meta.note])
+            row._rowHeight = text:GetStringHeight() + 6
+            c:AddRow(row)
+        end
         if meta.positioned or meta.iconPosition then
             local posOpts = {}
             for _, key in ipairs(N.UnitFrame.TEXT_POSITIONS) do
@@ -1658,6 +1675,8 @@ local function BuildIndicator(p, key, meta)
         if meta.name == "name" then
             c:AddRow(N.MakeSlider(c, L["Max characters (0 = no limit)"], 0, 20, 1,
                 function() return o.maxChars or 0 end, function(v) N:Set(pth("maxChars"), N.Round(v)) end))
+            c:AddRow(N.MakeCheckbox(c, L["Keep the name color when dead"],
+                function() return o.keepColorDead end, function(v) N:Set(pth("keepColorDead"), v and true or false) end))
         end
         c:AddRow(N.MakeSlider(c, L["X offset"], -40, 40, 1,
             function() return o.x end, function(v) N:Set(pth("x"), N.Round(v)) end))
