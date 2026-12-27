@@ -21,7 +21,7 @@ For help, feel free to join the Discord server.
 
 ---
 
-**Current version:** `2.0.1`
+**Current version:** `2.0.2`
 
 </div>
 
