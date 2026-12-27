@@ -714,7 +714,7 @@ local function readUnit(b)
     b.hp, b.hpMax = UnitHealth(u) or 0, UnitHealthMax(u) or 1
     b.class = select(2, UnitClass(u))
     local first, surname = UnitName(u)
-    b.pName = N.WithSurname(desecret(first, ""), surname)
+    b.pName = N.WithSurname(first, surname)
     b.pp, b.ppMax = UnitPower(u), UnitPowerMax(u)
     b.ppEnum, b.ppType = UnitPowerType(u) -- numeric type (for UnitPowerPercent), token (for colours)
     b.aggroStatus = desecret(UnitThreatSituation(u), 0)
@@ -1189,10 +1189,16 @@ local function render(b)
 
     b.nameText:SetShown(pOn(b, "name", ind.name.enabled) and not statusMsg and pShow(b, "name"))
     if pOn(b, "name", ind.name.enabled) and not statusMsg then
-        local shown = N.Translit(N.ShortName(b.pName, ind.name.nameFormat)) or ""
-        local maxChars = ind.name.maxChars
-        if type(shown) == "string" and type(maxChars) == "number" and maxChars > 0 then
-            shown = limitChars(shown, maxChars)
+        local shown
+        if N.IsSecret(b.pName) then
+            -- Restricted unit identity: the name can only be handed straight to SetText.
+            shown = b.pName
+        else
+            shown = N.Translit(N.ShortName(b.pName, ind.name.nameFormat)) or ""
+            local maxChars = ind.name.maxChars
+            if type(shown) == "string" and type(maxChars) == "number" and maxChars > 0 then
+                shown = limitChars(shown, maxChars)
+            end
         end
         b.nameText:SetText(shown)
         setNameFont(b, ind.name, shown)

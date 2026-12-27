@@ -23,7 +23,7 @@ local function hasCyrillic(s)
 end
 
 function N.Translit(name)
-    if type(name) ~= "string" or name == "" then return name end
+    if type(name) ~= "string" or N.IsSecret(name) or name == "" then return name end
     if not N.db or not N.db.translitNames then return name end
     if not hasCyrillic(name) then return name end
     local out = name:gsub("[\194-\244][\128-\191]*", function(ch)
