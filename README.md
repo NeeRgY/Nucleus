@@ -27,8 +27,8 @@ For help, feel free to join the Discord server.
 
 <br>
 
-Until today I maintained a fork of Cell. Alongside that I built Nucleus from
-scratch, without taking any of Cell's code.
+I used to maintain a fork of Cell. Nucleus is a separate addon, written from
+scratch without any of Cell's code.
 https://github.com/NeeRgY/Cell
 
 ## Features
@@ -42,7 +42,7 @@ https://github.com/NeeRgY/Cell
 - Test mode and live previews for every setting
 
 ### Indicators
-- Name, health text, power bar, level, status, role, leader, ready check, raid marker, combat icon
+- Name, health text, power bar, level, status (including drinking and eating), role, leader, ready check, raid marker, combat icon
 - Power bar colors by resource or by role, with a custom color per bar
 - Absorb text and shield bar, health thresholds, aggro border, target counter, private auras
 - Overheal display for the heal prediction (WoW Forever)
@@ -50,6 +50,8 @@ https://github.com/NeeRgY/Cell
 - Missing raid buffs with a colored border or a tunable glow, on all frames, only yours or only the others
 - Low Mana tag with your own threshold, text, color and blink (Retail and WoW Forever)
 - Class and specialization icon
+- Private Marker: a marker icon on a frame that only you see
+- Pet happiness on your own pet frame for Hunters (WoW Forever, Classic and TBC)
 - Custom indicators: icons, text, bars, borders, overlays and glows for the auras you choose
 
 ### Auras
@@ -57,6 +59,13 @@ https://github.com/NeeRgY/Cell
 - Built on the game's own aura engine, so auras keep showing in combat on current Retail
 - Aura sounds: a sound when an aura appears, disappears or gains a stack, with included sounds and your own files
 - Colored time text, dispel type colors, health bar highlights
+- Duration filter for buffs, debuffs and crowd control (Retail and WoW Forever)
+
+### Health bars
+- Fill left to right, bottom to top or top to bottom, with bar and background opacity
+- Inverted colors and an own color for full health
+- Optional smooth bar animation (Retail and WoW Forever)
+- Hide your own heals in the prediction or give them their own color (Retail and WoW Forever)
 
 ### More
 - Click-casting per class and per specialization, with a smart resurrection that picks the normal or the combat spell, and bindings that can be listed in the frame tooltip
@@ -64,7 +73,10 @@ https://github.com/NeeRgY/Cell
 - Profiles with automatic switching by situation, specialization or role
 - Profile export and import as text, backups, and an importer for Cell profiles
 - Targeted spell bars, actions (potion and Healthstone animations), ready and pull timer, battle resurrection tracker, marker bar, buff tracker, death report
+- Forever Buff Reminder: icons for your own missing buffs, food, weapon buffs and more (WoW Forever)
+- Click an icon of the Buff Tracker or the Buff Reminder to cast the spell or use the item (WoW Forever, out of combat)
 - A Help / FAQ window (the ? button) and a search, filter and favorites for the Indicators list
+- Window opacity and a clickable changelog that jumps to the setting
 - Ping mirror on your frames
 - Font outline styles including Shadow, fonts and bar textures from LibSharedMedia, 11 languages
 
@@ -72,8 +84,8 @@ https://github.com/NeeRgY/Cell
 
 | Client                 | Game version           | TOC                    | SavedVariables        | State        |
 |------------------------|------------------------|------------------------|-----------------------|--------------|
-| Retail                 | 12.1, 12.1.5, 12.1.7   | `Nucleus_Mainline.toc` | `NucleusDB_Mainline`  | Early        |
-| WoW Forever (Classic)  | 1.60.1                 | `Nucleus_Camelot.toc`  | `NucleusDB_Forever`   | Early        |
+| Retail                 | 12.1 to 12.2           | `Nucleus_Mainline.toc` | `NucleusDB_Mainline`  | Early        |
+| WoW Forever (Classic)  | 1.60.1, 1.60.2         | `Nucleus_Camelot.toc`  | `NucleusDB_Forever`   | Early        |
 | Vanilla                | 1.15.8, 1.15.9         | `Nucleus_Vanilla.toc`  | `NucleusDB_Vanilla`   | Early        |
 | TBC                    | 2.5.6                  | `Nucleus_TBC.toc`      | `NucleusDB_TBC`       | Early        |
 
